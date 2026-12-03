@@ -358,6 +358,20 @@ echo "==> check canonical register names against the register naming rules"
 echo "==> check B509 register name correspondence fixture"
 echo "==> check BASV0 parameter-description profile"
 
+docs_ebus_pin="$(docs_ebus_pin_from_readme)"
+docs_ebus_pin_root="$(resolve_docs_ebus_pin_root)"
+pin_head="$(git -C "${docs_ebus_pin_root}" rev-parse --verify HEAD)"
+if [ "${pin_head}" != "${docs_ebus_pin}" ]; then
+  echo "owner-manifest checkout revision differs from the immutable public docs-ebus source." >&2
+  exit 2
+fi
+owner_manifest="${docs_ebus_pin_root}/docs/platform/manifests/eebus-doc-ownership.yaml"
+if [ ! -f "${owner_manifest}" ] || [ -L "${owner_manifest}" ]; then
+  echo "immutable public docs-ebus source has no regular owner manifest." >&2
+  exit 2
+fi
+export PLATFORM_OWNER_MANIFEST_ROOT="${docs_ebus_pin_root}"
+
 echo "==> check cross-runtime platform contracts (MSP-DOCS-CLEAN)"
 if ! ci_suite_unchanged msp_docs_clean; then
   python3 -m pytest -q tests/test_platform_contracts.py -k trusted_prior_workflow
@@ -408,10 +422,6 @@ python3 scripts/check_bidirectional_registration.py
 if ! ci_suite_unchanged modbus_companion; then
   python3 -m pytest -q tests/test_bidirectional_registration.py
 fi
-docs_ebus_pin="$(docs_ebus_pin_from_readme)"
-docs_ebus_pin_root="$(resolve_docs_ebus_pin_root)"
-git -C "${docs_ebus_pin_root}" cat-file -e "${docs_ebus_pin}^{commit}"
-
 runtime_root="${gate_temp_dir}/runtime-root"
 mkdir -p "${runtime_root}"
 runtime_present_files=(
@@ -475,8 +485,7 @@ python3 scripts/validate_modbus_companion.py \
 
 naming_root="${gate_temp_dir}/naming-root"
 mkdir -p "${naming_root}"
-DOCS_EBUS_PIN_ROOT="${docs_ebus_pin_root}" \
-DOCS_EBUS_PIN="${docs_ebus_pin}" \
+DOCS_EBUS_COVERAGE_ROOT="${DOCS_EBUS_COVERAGE_ROOT:-${repo_root}/checkouts/docs-ebus-coverage}" \
 NAMING_ROOT="${naming_root}" \
 REPO_ROOT="${repo_root}" \
 python3 - <<'PY'
@@ -487,8 +496,10 @@ import subprocess
 import sys
 
 repo = pathlib.Path(os.environ["REPO_ROOT"])
-pin_root = pathlib.Path(os.environ["DOCS_EBUS_PIN_ROOT"])
-pin = os.environ["DOCS_EBUS_PIN"]
+coverage_root = os.environ["DOCS_EBUS_COVERAGE_ROOT"]
+coverage_ref = subprocess.check_output(
+    ["git", "-C", coverage_root, "rev-parse", "--verify", "HEAD"], text=True
+).strip()
 dest = pathlib.Path(os.environ["NAMING_ROOT"])
 
 def stage_repo(relative: str) -> None:
@@ -508,6 +519,7 @@ stage_repo("api")
 for relative in (
     "scripts/check_naming_surface_contract.py",
     "scripts/check_mcp_inventory.py",
+    "scripts/validate_prometheus_semantic_coverage.py",
     "tests/test_naming_surface_contract.py",
     "tests/semantic_operation_route_contract.json",
     "tests/fixtures/naming_surface_inventory.json",
@@ -516,17 +528,16 @@ for relative in (
     stage_repo(relative)
 
 for relative in (
-    "scripts/validate_prometheus_semantic_coverage.py",
     "deployment/prometheus-semantic-coverage.md",
     "architecture/fixtures/vaillant-semreg-thermal-map-v1.json",
 ):
     result = subprocess.run(
-        ["git", "-C", str(pin_root), "show", f"{pin}:{relative}"],
+        ["git", "-C", coverage_root, "show", f"{coverage_ref}:{relative}"],
         check=False,
         capture_output=True,
     )
     if result.returncode != 0:
-        sys.stderr.write(f"pinned public source missing: {relative}\n")
+        sys.stderr.write(f"active Prometheus coverage input missing: {relative}\n")
         sys.exit(2)
     target = dest / relative
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -585,16 +596,6 @@ for gate_test_file in tests/test_*.py; do
   fi
 done
 
-pin_head="$(git -C "${docs_ebus_pin_root}" rev-parse --verify HEAD)"
-if [ "${pin_head}" != "${docs_ebus_pin}" ]; then
-  echo "owner-manifest checkout revision differs from the immutable public docs-ebus source." >&2
-  exit 2
-fi
-owner_manifest="${docs_ebus_pin_root}/docs/platform/manifests/eebus-doc-ownership.yaml"
-if [ ! -f "${owner_manifest}" ] || [ -L "${owner_manifest}" ]; then
-  echo "immutable public docs-ebus source has no regular owner manifest." >&2
-  exit 2
-fi
 set --
 if [ -n "${PLATFORM_PRIOR_MANIFEST:-}" ]; then
   set -- --prior-manifest "${PLATFORM_PRIOR_MANIFEST}"

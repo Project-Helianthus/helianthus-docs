@@ -2,10 +2,7 @@ from __future__ import annotations
 
 import json
 import copy
-import os
-import re
 import shutil
-import subprocess
 import importlib.util
 from pathlib import Path
 
@@ -17,53 +14,8 @@ CHECKER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKER)
 
 
-def _docs_ebus_pin_root(repo: Path) -> Path | None:
-    """Return the immutable public docs-ebus checkout, when it is present."""
-    readme = repo / "README.md"
-    pin = None
-    if readme.is_file() and not readme.is_symlink():
-        match = re.search(
-            r"tree/([0-9a-f]{40})/protocols/modbus",
-            readme.read_text(encoding="utf-8"),
-        )
-        if match is not None:
-            pin = match.group(1)
-    candidates = []
-    if os.environ.get("DOCS_EBUS_PIN_ROOT"):
-        candidates.append(Path(os.environ["DOCS_EBUS_PIN_ROOT"]))
-    candidates.append(repo / "checkouts" / "docs-ebus-pin")
-    candidates.append(repo.parent / "docs-ebus-pin")
-    for candidate in candidates:
-        if not candidate.is_dir() or candidate.is_symlink():
-            continue
-        if pin is None:
-            return candidate
-        result = subprocess.run(
-            ["git", "-C", str(candidate), "rev-parse", "--verify", "HEAD"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0 and result.stdout.strip() == pin:
-            return candidate
-    return None
-
-
-def _page(relative: str) -> Path:
-    """Prefer a page in this tree. The coverage page stays with its owner and is read from the public pin."""
-    local = ROOT / relative
-    if local.is_file() and not local.is_symlink():
-        return local
-    pin = _docs_ebus_pin_root(ROOT)
-    if pin is not None:
-        pinned = pin / relative
-        if pinned.is_file() and not pinned.is_symlink():
-            return pinned
-    return local
-
-
 def documents():
-    return [_page(path).read_text() for path in (
+    return [(ROOT / path).read_text() for path in (
         "api/graphql.md", "api/mcp.md", "deployment/prometheus-semantic-coverage.md")]
 
 
@@ -372,7 +324,8 @@ def test_undocumented_registration_rejected():
 
 def test_changed_constant_unit_rejected():
     docs = documents()
-    old = "| `helianthus_semantic_evidence_age` | `gauge` | `connector, dimension, domain, fact_id, pack, unit` | `seconds` |"
+    old = ("| `helianthus_semantic_evidence_age` | `gauge` | "
+           "`connector, dimension, fact, pack, resource, resource_kind, unit` | `seconds` |")
     assert old in docs[2]
     docs[2] = docs[2].replace(old, old.replace("`seconds`", "`milliseconds`"))
     with pytest.raises(ValueError):

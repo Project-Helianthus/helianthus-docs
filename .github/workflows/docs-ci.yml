@@ -285,6 +285,7 @@ jobs:
           PLATFORM_PRIOR_MANIFEST: ${{ steps.prior_manifest.outputs.path }}
           MODBUS_PRIOR_ROOT: ${{ format('{0}/checkouts/docs-ebus-pin', github.workspace) }}
           DOCS_EBUS_PIN_ROOT: ${{ format('{0}/checkouts/docs-ebus-pin', github.workspace) }}
+          DOCS_EBUS_COVERAGE_ROOT: ${{ github.workspace }}/checkouts/docs-ebus-coverage
           M625_TRUSTED_BASE_ROOT: ${{ github.workspace }}/checkouts/m625-trusted-base
           PLATFORM_M625_DOCS_EEBUS_ROOT: ${{ github.workspace }}/checkouts/m625-docs-eebus
           PLATFORM_M625_EXECUTION_PLANS_ROOT: ${{ github.workspace }}/checkouts/m625-execution-plans
@@ -345,7 +346,11 @@ jobs:
             'checkouts/docs-base/.github/workflows/docs-ci.yml')
             && '1' || '' }}
         working-directory: checkouts/docs
-        run: ./scripts/ci_local.sh
+        run: |
+          git clone --depth 1 --single-branch --branch main \
+            https://github.com/Project-Helianthus/helianthus-docs-ebus.git \
+            "${DOCS_EBUS_COVERAGE_ROOT}"
+          ./scripts/ci_local.sh
 
   platform-contracts-combined-ref:
     name: Platform Contracts Combined Ref
