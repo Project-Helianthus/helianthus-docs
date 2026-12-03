@@ -10472,7 +10472,7 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_interlock_active",
+      "name": "helianthus_infrastructure_ready",
       "type": "gauge",
       "labels": [
         "slot"
@@ -10480,11 +10480,191 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_ready",
+      "name": "helianthus_native_temperature",
       "type": "gauge",
       "labels": [
-        "slot"
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
       ],
+      "constant_unit": "kelvin"
+    },
+    {
+      "name": "helianthus_native_temperature_difference",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "kelvin"
+    },
+    {
+      "name": "helianthus_native_pressure",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "pascals"
+    },
+    {
+      "name": "helianthus_native_volume_flow",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "cubic_meters_per_second"
+    },
+    {
+      "name": "helianthus_native_energy",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "joules"
+    },
+    {
+      "name": "helianthus_native_power",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "watts"
+    },
+    {
+      "name": "helianthus_native_time",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "seconds"
+    },
+    {
+      "name": "helianthus_native_ratio",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "ratio"
+    },
+    {
+      "name": "helianthus_native_count",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "count"
+    },
+    {
+      "name": "helianthus_native_rotational_speed",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "hertz"
+    },
+    {
+      "name": "helianthus_native_frequency",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "hertz"
+    },
+    {
+      "name": "helianthus_native_current",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "amperes"
+    },
+    {
+      "name": "helianthus_native_voltage",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "volts"
+    },
+    {
+      "name": "helianthus_native_point_age",
+      "type": "gauge",
+      "labels": [
+        "protocol",
+        "device",
+        "index",
+        "point",
+        "unit",
+        "driver_instance"
+      ],
+      "constant_unit": "seconds"
+    },
+    {
+      "name": "helianthus_native_render_overflow",
+      "type": "gauge",
+      "labels": [],
       "constant_unit": "none"
     },
     {
@@ -10517,9 +10697,10 @@
       "labels": [
         "connector",
         "dimension",
-        "domain",
-        "fact_id",
+        "fact",
         "pack",
+        "resource",
+        "resource_kind",
         "unit"
       ],
       "constant_unit": "seconds"
@@ -10531,13 +10712,14 @@
         "availability",
         "connector",
         "dimension",
-        "domain",
-        "fact_id",
+        "fact",
         "freshness",
         "pack",
         "promotion",
         "qualification",
-        "quality"
+        "quality",
+        "resource",
+        "resource_kind"
       ],
       "constant_unit": "none"
     },
@@ -10547,9 +10729,10 @@
       "labels": [
         "connector",
         "dimension",
-        "domain",
-        "fact_id",
+        "fact",
         "pack",
+        "resource",
+        "resource_kind",
         "unit"
       ],
       "constant_unit": "none"
@@ -10570,9 +10753,10 @@
       "labels": [
         "connector",
         "dimension",
-        "domain",
-        "fact_id",
-        "pack"
+        "fact",
+        "pack",
+        "resource",
+        "resource_kind"
       ],
       "constant_unit": "none"
     },
@@ -10625,7 +10809,15 @@
         "slot",
         "unit"
       ],
-      "constant_unit": "celsius"
+      "constant_unit": "kelvin"
+    },
+    {
+      "name": "helianthus_thermal_circuit_flow_temperature_kelvin",
+      "type": "gauge",
+      "labels": [
+        "slot"
+      ],
+      "constant_unit": "none"
     },
     {
       "name": "helianthus_thermal_demand_ratio",
@@ -10636,7 +10828,15 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_thermal_dhw_setpoint_celsius",
+      "name": "helianthus_thermal_dhw_setpoint_kelvin",
+      "type": "gauge",
+      "labels": [
+        "slot"
+      ],
+      "constant_unit": "none"
+    },
+    {
+      "name": "helianthus_thermal_dhw_temperature_kelvin",
       "type": "gauge",
       "labels": [
         "slot"
@@ -10653,6 +10853,14 @@
     },
     {
       "name": "helianthus_thermal_flow_cubic_meters_per_second",
+      "type": "gauge",
+      "labels": [
+        "slot"
+      ],
+      "constant_unit": "none"
+    },
+    {
+      "name": "helianthus_thermal_heat_generator_flow_temperature_kelvin",
       "type": "gauge",
       "labels": [
         "slot"
@@ -10690,18 +10898,10 @@
         "slot",
         "unit"
       ],
-      "constant_unit": "celsius"
+      "constant_unit": "kelvin"
     },
     {
       "name": "helianthus_thermal_system_mode",
-      "type": "gauge",
-      "labels": [
-        "slot"
-      ],
-      "constant_unit": "none"
-    },
-    {
-      "name": "helianthus_thermal_water_temperature_celsius",
       "type": "gauge",
       "labels": [
         "slot"
