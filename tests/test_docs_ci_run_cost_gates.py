@@ -71,7 +71,10 @@ def test_combined_ref_job_always_runs_and_gates_every_step_after_classification(
     later = combined_ref_steps()[index + 1:]
     assert later, "no validation steps follow the classification"
     for step in later:
-        assert step.get("if") == GATE_CONDITION, step.get("name")
+        expected = GATE_CONDITION
+        if step.get("name") == "Checkout plan source for the base validator":
+            expected += " && steps.base_validator.outputs.plan_option == 'true'"
+        assert step.get("if") == expected, step.get("name")
     assert classify_step()["env"] == {
         "EVENT_NAME": "${{ github.event_name }}",
         "SAME_REPOSITORY": "${{ inputs.docs_repository == github.repository }}",

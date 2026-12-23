@@ -1,9 +1,8 @@
 # Runtime State File
 
 Status: Normative
-Plan: `runtime-state-w19-26.implementing`
-Plan-SHA256: `5f723d7122dd24c81357dc7adb640cbdb805679a5d91c8b8dedcbe6ef60edede`
-Decision references: AD01..AD27
+
+The `AD..` numbers on this page are labels of the rules stated next to them.
 
 ## Purpose
 
@@ -12,8 +11,9 @@ The Helianthus gateway maintains a single persistent runtime state file at
 that must survive restarts:
 
 - `meta.instance_guid` — the canonical Helianthus instance identity (UUIDv4),
-  migrated from the standalone file `/data/instance_guid` documented in
-  [stable instance identity & verified rediscovery](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/instance-identity-rediscovery.maintenance/00-canonical.md).
+  migrated from the standalone file `/data/instance_guid`. Home Assistant
+  verifies it before it treats a discovered endpoint as the same installation
+  ([Home Assistant integration](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/development/ha-integration.md)).
 - `ebus.self` — the most recent successful SourceAddressSelector result (admitted source,
   companion target, join method). This is a HISTORICAL HINT, not the current
   authoritative source (see Hint vs Source-of-Truth below).
@@ -31,10 +31,9 @@ namespace.
 - **Sole writer:** the gateway. The HA add-on never writes the file post-v1.
 - **Reader:** the HA add-on at startup (extracts `meta.instance_guid` only)
   and the gateway throughout its lifetime.
-- **Generation of `instance_guid`:** still owned by the HA add-on per the
-  locked rediscovery plan invariant. The chosen value is passed to the
-  gateway via the existing `-instance-guid` flag; the gateway eagerly persists
-  it within the first second of startup.
+- **Generation of `instance_guid`:** owned by the HA add-on. The chosen value
+  is passed to the gateway via the existing `-instance-guid` flag; the gateway
+  eagerly persists it within the first second of startup.
 
 ## File path
 
@@ -106,8 +105,8 @@ AD11/AD12 the gateway treats schema-validation failure as a hard load
 failure (file renamed to `runtime_state.json.corrupt-<ISO8601>`, gateway
 starts with empty observational cache). The renamed file also makes the
 `runtime_control` namespace unreadable, never missing; see Failure modes.
-v2 of this plan will change the
-`const` to allow `1` AND `2` once a forward-compat migration policy lands.
+A `const` that allows `1` AND `2` waits for a
+forward-compat migration policy.
 
 This is **distinct from** the per-plugin `<plugin>.schema_version` (e.g.,
 `ebus.schema_version`), which is permissively constrained as `minimum: 1`
@@ -140,17 +139,9 @@ the gateway starts normally with empty cache for that namespace, and other
 namespaces (currently only `meta` in v1) load. A warning is logged with the
 namespace name and the observed/expected schema version.
 
-**Note on the v1.1 amendment** — the runtime-state plan v1.0 used legacy
-field names (`last_join_initiator`, `last_join_at`, `join_method`) per the
-historical Joiner vocabulary. The v1.1 amendment (synchronized with the
-[`source-address-selection-admission`](https://github.com/Project-Helianthus/helianthus-execution-plans/tree/main/source-address-selection-admission.locked)
-locked plan) renamed those keys before any production code shipped.
-`ebus.schema_version` was NOT bumped because the rename is a pre-shipment
-plan correction, not a runtime-data migration: M2_GATEWAY_LOADER and
-M3_GATEWAY_PERSISTER (the milestones that actually write/read the file)
-have not merged. No production file has ever been written with the old
-field names, so a dual-read window is unnecessary. Implementations are
-required to use ONLY the v1.1 names from the start.
+The `ebus.self` key names are those in the table below, and implementations use
+ONLY these names: `last_join_initiator`, `last_join_at` and `join_method` are
+not read or written, and there is no dual-read window.
 
 #### `ebus.self` (object, optional)
 
@@ -162,13 +153,13 @@ means "no prior session data".
 |-------|------|-------|
 | `last_admitted_source` | integer 0..255 | The eBUS source byte the gateway successfully joined as in the last session. |
 | `last_admitted_at` | RFC 3339 timestamp | When the SourceAddressSelector accepted the initiator. |
-| `selection_method` | string enum | One of `source_selection_warmup`, `explicit_validate_only`, `ebusd-tcp-fallback`. The legacy `override` enum was removed in the v1.1 amendment per source-address-selection-admission terminology — explicit overrides always validate via `explicit_validate_only`. |
-| `companion_target` | integer 0..255 \| null | The companion address derived from the initiator per the eBUS standard companion rule. Null when no valid companion exists per the bit-pattern rule documented in the address-table-registry plan. |
+| `selection_method` | string enum | One of `source_selection_warmup`, `explicit_validate_only`, `ebusd-tcp-fallback`. There is no `override` value: explicit overrides always validate via `explicit_validate_only`. |
+| `companion_target` | integer 0..255 \| null | The companion address derived from the initiator per the eBUS standard companion rule. Null when no valid companion exists per the bit-pattern rule in [companion derivation](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/02-companion-derivation.md). |
 
 #### `ebus.known_bus_members[]` (array of objects, optional)
 
 Cached observation entries. v1 cap is 256 (one per eBUS address; AD18). No
-LRU; pruning happens via the startup re-validation pass (M5).
+LRU; pruning happens via the startup re-validation pass.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -406,8 +397,7 @@ second; the add-on may attempt to read before the file is visible).
 
 The add-on passes the chosen identity to the gateway via two flags:
 
-- `-instance-guid <uuid>` — the chosen value (existing locked rediscovery
-  contract).
+- `-instance-guid <uuid>` — the chosen value.
 - `-instance-guid-source <source>` — well-formed contract, where `source` is
   one of `runtime_state`, `legacy_migrated`, `generated`, `cli-override`.
 
@@ -464,16 +454,12 @@ The script performs a **two-stage** check per file:
 
 ## References
 
-- Plan canonical:
-  [`runtime-state-w19-26.implementing/00-canonical.md`](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/runtime-state-w19-26.implementing/00-canonical.md).
-- Decision matrix:
-  [`runtime-state-w19-26.implementing/11-decision-matrix.md`](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/runtime-state-w19-26.implementing/11-decision-matrix.md)
-  (AD01..AD27).
-- Adjacent locked plans:
-  [`instance-identity-rediscovery.maintenance`](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/instance-identity-rediscovery.maintenance/00-canonical.md)
-  (back-ref amendment §11),
-  [`address-table-registry-w19-26.maintenance`](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/address-table-registry-w19-26.maintenance/00-canonical.md)
-  (slot model + companion derivation),
-  [`startup-admission-discovery-w17-26.maintenance`](https://github.com/Project-Helianthus/helianthus-execution-plans/blob/main/startup-admission-discovery-w17-26.maintenance/00-canonical.md)
-  (SourceAddressSelector contract).
+- Companion derivation:
+  [`atr/02-companion-derivation.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/02-companion-derivation.md).
+- Address-table slot model:
+  [`atr/01-address-table-model.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/01-address-table-model.md).
+- Source address selection and startup admission:
+  [`startup-admission-and-discovery.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/startup-admission-and-discovery.md).
+- Instance identity and verified rediscovery:
+  [`ha-integration.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/development/ha-integration.md).
 - Validator: [santhosh-tekuri/jsonschema](https://github.com/santhosh-tekuri/jsonschema).

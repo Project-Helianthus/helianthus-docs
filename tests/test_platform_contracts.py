@@ -294,7 +294,7 @@ def base_manifest() -> dict[str, Any]:
                 state_lifecycle=lifecycle(
                     created_at="2026-01-01T00:00:00Z",
                     expires_at="2026-01-15T00:00:00Z",
-                    source_issue="Project-Helianthus/helianthus-execution-plans#58",
+                    source_issue="Project-Helianthus/helianthus-docs-eebus#58",
                 ),
                 state_enforcement=enforcement(CLEAN_STAGE, "withdrawn"),
             ),
@@ -311,7 +311,7 @@ def base_manifest() -> dict[str, Any]:
                 state_lifecycle=lifecycle(
                     created_at="2026-01-01T00:00:00Z",
                     expires_at="2026-01-15T00:00:00Z",
-                    source_issue="Project-Helianthus/helianthus-execution-plans#58",
+                    source_issue="Project-Helianthus/helianthus-docs-eebus#58",
                 ),
                 state_enforcement=enforcement(CLEAN_STAGE, "active"),
             ),
@@ -371,9 +371,9 @@ def owner_manifest_root() -> pathlib.Path:
     if configured:
         return pathlib.Path(configured)
     candidates = (
-        REPO_ROOT.parent / "docs-ebus-pin",
-        REPO_ROOT.parent / "checkouts" / "docs-ebus-pin",
-        REPO_ROOT / "checkouts" / "docs-ebus-pin",
+        REPO_ROOT.parent / "docs-eebus-owner",
+        REPO_ROOT.parent / "checkouts" / "docs-eebus-owner",
+        REPO_ROOT / "checkouts" / "docs-eebus-owner",
     )
     for candidate in candidates:
         if (candidate / MANIFEST_PATH).is_file():
@@ -535,7 +535,7 @@ def desired_e2_manifest() -> dict[str, Any]:
         item["lifecycle"].update(
             {
                 "expires_at": "2026-07-25T00:00:00Z",
-                "source_issue": "Project-Helianthus/helianthus-execution-plans#58",
+                "source_issue": "Project-Helianthus/helianthus-docs-eebus#58",
                 "source_pr": None,
                 "source_ref": None,
                 "content_sha256": None,
@@ -582,7 +582,7 @@ def transition_clean(
             "outputs": outputs(),
             "lifecycle": lifecycle(
                 created_at="2026-01-01T00:00:00Z",
-                source_issue="Project-Helianthus/helianthus-execution-plans#58",
+                source_issue="Project-Helianthus/helianthus-docs-eebus#58",
                 cleanup_required=True,
             ),
         }
@@ -1234,7 +1234,7 @@ def test_platform_b_collection_has_exact_platform_inventory() -> None:
     for entry_id, path in expected.items():
         assert entries[entry_id]["kind"] == "canonical_document"
         assert entries[entry_id]["owner"] == {
-            "repository": "helianthus-docs-ebus",
+            "repository": "helianthus-docs",
             "path": path,
         }
 
@@ -2618,7 +2618,6 @@ def test_combined_ref_executes_pr_m625_and_trusted_validator_checkouts() -> None
     )
     assert "-r checkouts/docs/requirements-ci.txt" not in reusable
     assert "Validate PR M6.25 provenance contract" in reusable
-    assert "checkouts/m625-execution-plans" in reusable
 
 
 def test_combined_ref_validates_milestone_before_shell_use() -> None:
@@ -2667,117 +2666,577 @@ def test_trusted_prior_workflow_rejects_nonregular_manifest_objects(
     assert result.returncode != 0
 
 
-OWNER_MANIFEST_CHECKOUT = "checkouts/docs-ebus-pin"
+OWNER_MANIFEST_CHECKOUT = "checkouts/docs-eebus-owner"
+BASE_OWNER_CHECKOUT = "checkouts/docs-ebus-pin"
+PLAN_CHECKOUT_STEP = "Checkout plan source for the base validator"
+PLAN_DETECT_STEP = "Detect the base validator plan option"
+M625_ENTRY_ID = "platform-m625-public-acquisition-methodology"
+BASE_VALIDATOR_STEPS = ("Validate combined refs", "Enforce trusted manifest expiry")
 
 
-def bootstrap_else_body(script: str) -> str:
-    marker = 'if [[ "${BOOTSTRAP}" == "true" ]]; then\n'
-    start = script.find(marker)
-    assert start != -1, script
-    rest = script[start + len(marker) :]
-    else_at = rest.find("\nelse\n")
-    assert else_at != -1, script
-    tail = rest[else_at + len("\nelse\n") :]
-    end = tail.find("\nfi")
-    assert end != -1, script
-    return tail[:end]
-
-
-def test_nonbootstrap_prior_manifest_comes_from_pinned_docs_ebus_owner() -> None:
-    reusable_path = (
-        REPO_ROOT / ".github/workflows/platform-contracts-combined-ref.yml"
+def combined_ref_steps() -> dict[str, dict[str, Any]]:
+    workflow = yaml.safe_load(
+        (
+            REPO_ROOT / ".github/workflows/platform-contracts-combined-ref.yml"
+        ).read_text(encoding="utf-8")
     )
-    workflow = yaml.safe_load(reusable_path.read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["validate"]["steps"]
-    names = [step.get("name") for step in steps]
-    checkout_index = names.index("Checkout pinned docs-ebus owner manifest")
-    materialize_index = names.index(TRUSTED_PRIOR_STEP)
-    classify_index = names.index("Classify platform input changes")
-    assert classify_index < checkout_index < materialize_index
-    checkout = steps[checkout_index]
+    return {
+        step["name"]: step for step in workflow["jobs"]["validate"]["steps"]
+    }
+
+
+def retired_plan_option() -> str:
+    """The option the workflow looks for in the base validator."""
+    match = re.search(
+        r"""grep -qF -- '"(--m625-[a-z-]+-root)"'""",
+        combined_ref_steps()[PLAN_DETECT_STEP]["run"],
+    )
+    assert match is not None
+    return match.group(1)
+
+
+def docs_eebus_owner_ref() -> str:
+    ref = combined_ref_inputs()["docs_eebus_owner_ref"]
+    assert re.fullmatch(r"[0-9a-f]{40}", ref)
+    return ref
+
+
+def test_owner_manifest_revision_is_one_pin_in_docs_ci_and_local_ci() -> None:
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/docs-ci.yml").read_text(encoding="utf-8")
+    )
+    [checkout] = [
+        step
+        for step in workflow["jobs"]["markdown-checks"]["steps"]
+        if step.get("with", {}).get("path") == OWNER_MANIFEST_CHECKOUT
+    ]
+    assert checkout["with"]["repository"] == "Project-Helianthus/helianthus-docs-eebus"
+    assert checkout["with"]["ref"] == docs_eebus_owner_ref()
+    [gate] = [
+        step
+        for step in workflow["jobs"]["markdown-checks"]["steps"]
+        if step.get("name") == "Run local docs CI"
+    ]
+    assert gate["env"]["DOCS_EEBUS_OWNER_ROOT"] == (
+        "${{ github.workspace }}/" + OWNER_MANIFEST_CHECKOUT
+    )
+    local_ci = (REPO_ROOT / "scripts/ci_local.sh").read_text(encoding="utf-8")
+    match = re.search(
+        r"(?ms)^docs_eebus_owner_ref_from_workflow\(\) \{\n.*?^\}\n", local_ci
+    )
+    assert match is not None
+    result = subprocess.run(
+        ["bash", "-c", match.group(0) + "docs_eebus_owner_ref_from_workflow"],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == docs_eebus_owner_ref()
+    assert '--owner-manifest-root "${docs_eebus_owner_root}"' in local_ci
+
+
+def local_ci_function(name: str) -> str:
+    local_ci = (REPO_ROOT / "scripts/ci_local.sh").read_text(encoding="utf-8")
+    match = re.search(rf"(?ms)^{name}\(\) \{{\n.*?^\}}\n", local_ci)
+    assert match is not None
+    return match.group(0)
+
+
+def commit_owner_source(root: pathlib.Path, content: str) -> str:
+    (root / "owner.txt").write_text(content, encoding="utf-8")
+    identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+    for arguments in (
+        ["add", "owner.txt"],
+        [*identity, "commit", "-q", "--no-gpg-sign", "-m", content],
+    ):
+        subprocess.run(["git", "-C", str(root), *arguments], check=True)
+    return subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+
+@pytest.mark.parametrize(
+    ("case", "origin"),
+    [
+        ("held", "https://github.com/Project-Helianthus/helianthus-docs-eebus.git"),
+        ("held", "https://github.com/Project-Helianthus/helianthus-docs-ebus.git"),
+        ("given", "https://github.com/Project-Helianthus/helianthus-docs-eebus.git"),
+        ("absent-commit", "https://github.com/Project-Helianthus/helianthus-docs-eebus.git"),
+        ("no-source", "https://github.com/Project-Helianthus/helianthus-docs-eebus.git"),
+    ],
+)
+def test_local_ci_owner_checkout_from_the_m625_checkout(
+    tmp_path: pathlib.Path, case: str, origin: str
+) -> None:
+    source = tmp_path / "m625"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", origin], cwd=source, check=True
+    )
+    owner_ref = commit_owner_source(source, "owner-revision")
+    later_ref = commit_owner_source(source, "later-revision")
+    given = tmp_path / "given"
+    given.mkdir()
+    gate_temp = tmp_path / "gate"
+    gate_temp.mkdir()
+    environment = dict(
+        os.environ,
+        PLATFORM_M625_DOCS_EEBUS_ROOT="" if case == "no-source" else str(source),
+        DOCS_EEBUS_OWNER_ROOT=str(given) if case == "given" else "",
+    )
+    script = "".join(
+        (
+            "set -euo pipefail\n",
+            f"repo_root={shlex.quote(str(tmp_path / 'repo/root'))}\n",
+            f"gate_temp_dir={shlex.quote(str(gate_temp))}\n",
+            "docs_eebus_owner_ref="
+            f"{'0' * 40 if case == 'absent-commit' else owner_ref}\n",
+            local_ci_function("checkout_docs_eebus_owner_from_m625"),
+            local_ci_function("resolve_docs_eebus_owner_root"),
+            "resolve_docs_eebus_owner_root\n",
+        )
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    materialized = gate_temp / "docs-eebus-owner"
+    if case in ("absent-commit", "no-source"):
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert "public docs-eebus owner checkout is not reachable." in result.stderr
+        assert not materialized.exists()
+        return
+    assert result.returncode == 0, result.stderr
+    if case == "given":
+        assert result.stdout == f"{given}\n"
+        assert not materialized.exists()
+        return
+    assert result.stdout == f"{materialized}\n"
+    assert (materialized / "owner.txt").read_text(encoding="utf-8") == "owner-revision"
+    for arguments, expected in (
+        (["rev-parse", "HEAD"], owner_ref),
+        (["remote", "get-url", "origin"], origin),
+    ):
+        actual = subprocess.check_output(
+            ["git", "-C", str(materialized), *arguments], text=True
+        ).strip()
+        assert actual == expected
+    assert subprocess.check_output(
+        ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+    ).strip() == later_ref
+
+
+def test_candidate_validator_reads_the_docs_eebus_owner() -> None:
+    steps = combined_ref_steps()
+    checkout = steps["Checkout docs-eebus owner manifest"]
     assert checkout["if"] == "steps.platform_inputs.outputs.changed == 'true'"
     assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["repository"] == "Project-Helianthus/helianthus-docs-ebus"
-    assert checkout["with"]["ref"] == "${{ inputs.docs_ebus_pin }}"
+    assert checkout["with"]["repository"] == "Project-Helianthus/helianthus-docs-eebus"
+    assert checkout["with"]["ref"] == "${{ inputs.docs_eebus_owner_ref }}"
     assert checkout["with"]["path"] == OWNER_MANIFEST_CHECKOUT
     assert checkout["with"]["persist-credentials"] is False
 
-    materialize = steps[materialize_index]
-    trusted_ref = materialize["env"]["TRUSTED_BASE_REF"]
-    assert "inputs.docs_base_ref" not in trusted_ref
-    assert "inputs.docs_ebus_pin" in trusted_ref
-    script = materialize["run"]
-    assert trusted_prior_checkout(script) == OWNER_MANIFEST_CHECKOUT
-    assert 'base_root="${GITHUB_WORKSPACE}/checkouts/docs-base"' not in script
-    assert (
-        'base_root="${GITHUB_WORKSPACE}/checkouts/docs-validator"' in script
+    script = steps["Validate PR M6.25 provenance contract"]["run"]
+    assert "checkouts/docs/scripts/validate_platform_combined_ref.py" in script
+    assert f"--owner-manifest-root {OWNER_MANIFEST_CHECKOUT}" in script
+    assert "plan_args" not in script
+    assert retired_plan_option() not in script
+    for validator in (VALIDATOR_PATH, COMBINED_REF_CLI_PATH):
+        # A validator that still had the option would be taken for an old base.
+        assert retired_plan_option() not in validator.read_text(encoding="utf-8")
+
+
+def test_plan_source_is_checked_out_only_for_an_old_base_validator() -> None:
+    steps = combined_ref_steps()
+    names = list(steps)
+    assert names.index("Checkout trusted validator") < names.index(PLAN_DETECT_STEP)
+    assert names.index(PLAN_DETECT_STEP) < names.index(PLAN_CHECKOUT_STEP)
+    assert names.index(PLAN_DETECT_STEP) < names.index(TRUSTED_PRIOR_STEP)
+    assert steps[PLAN_CHECKOUT_STEP]["if"] == (
+        "steps.platform_inputs.outputs.changed == 'true' && "
+        "steps.base_validator.outputs.plan_option == 'true'"
     )
-
-    validator_names = (
-        "Validate PR M6.25 provenance contract",
-        "Validate combined refs",
-        "Enforce trusted manifest expiry",
-    )
-    validator_steps = [
-        step for step in steps if step.get("name") in validator_names
-    ]
-    assert [step["name"] for step in validator_steps] == list(validator_names)
-    for step in validator_steps:
-        body = bootstrap_else_body(step["run"])
-        assert f"--owner-manifest-root {OWNER_MANIFEST_CHECKOUT}" in body
-        assert "checkouts/docs-base" not in body
+    assert steps[PLAN_DETECT_STEP]["id"] == "base_validator"
 
 
-def test_nonbootstrap_materialize_ignores_platform_base_without_manifest(
+@pytest.mark.parametrize(
+    ("has_option", "returncode", "output"),
+    (
+        (True, 0, "plan_option=true\n"),
+        (False, 0, "plan_option=false\n"),
+        (None, 1, ""),
+    ),
+    ids=("base-has-option", "base-lacks-option", "base-unreadable"),
+)
+def test_combined_ref_detects_the_base_validator_plan_option(
     tmp_path: pathlib.Path,
+    has_option: bool | None,
+    returncode: int,
+    output: str,
 ) -> None:
-    workflow_path = (
-        REPO_ROOT / ".github/workflows/platform-contracts-combined-ref.yml"
+    if has_option is not None:
+        option = retired_plan_option() if has_option else "--m625-docs-eebus-root"
+        validator = (
+            tmp_path / "checkouts/docs-validator/scripts/validate_platform_contracts.py"
+        )
+        validator.parent.mkdir(parents=True)
+        validator.write_text(f'parser.add_argument("{option}")\n', encoding="utf-8")
+    github_output = tmp_path / "github-output.txt"
+    github_output.touch()
+
+    result = subprocess.run(
+        ["bash", "-c", combined_ref_steps()[PLAN_DETECT_STEP]["run"]],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_OUTPUT": str(github_output)},
     )
-    script = trusted_prior_workflow_step(workflow_path)["run"]
+
+    assert result.returncode == returncode, result.stderr
+    assert github_output.read_text(encoding="utf-8") == output
+
+
+@pytest.mark.parametrize("step_name", BASE_VALIDATOR_STEPS)
+@pytest.mark.parametrize(
+    ("plan_option", "owner"),
+    (("true", BASE_OWNER_CHECKOUT), ("false", OWNER_MANIFEST_CHECKOUT)),
+    ids=("old-base", "current-base"),
+)
+def test_base_validator_gets_the_inputs_it_requires(
+    tmp_path: pathlib.Path, step_name: str, plan_option: str, owner: str
+) -> None:
+    step = combined_ref_steps()[step_name]
+    assert step["env"]["BASE_PLAN_OPTION"] == (
+        "${{ steps.base_validator.outputs.plan_option }}"
+    )
+    script = re.sub(r"\$\{\{[^}]*\}\}", "expression", step["run"])
+    calls = tmp_path / "calls"
+    stub = 'python3() { printf \'%s\\n\' "$@" >> "$CALL_LOG"; }\n'
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", stub + script],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BASE_PLAN_OPTION": plan_option,
+            "BOOTSTRAP": "false",
+            "PRIOR_MANIFEST": "prior.yaml",
+            "DOCS_REPOSITORY": "Project-Helianthus/helianthus-docs",
+            "ENFORCE_THROUGH": CLEAN_STAGE,
+            "CALL_LOG": str(calls),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    args = calls.read_text(encoding="utf-8").splitlines()
+    assert any(a.startswith("checkouts/docs-validator/scripts/") for a in args)
+    assert cli_option(args, "--owner-manifest-root") == owner
+    if plan_option == "true":
+        plan_path = combined_ref_steps()[PLAN_CHECKOUT_STEP]["with"]["path"]
+        assert cli_option(args, retired_plan_option()) == plan_path
+    else:
+        assert retired_plan_option() not in args
+
+
+def test_trusted_prior_manifest_revision_follows_the_base_validator() -> None:
+    env = combined_ref_steps()[TRUSTED_PRIOR_STEP]["env"]
+    assert env["TRUSTED_BASE_REF"] == (
+        "${{ steps.trusted_validator.outputs.bootstrap == 'true' && "
+        "steps.trusted_validator.outputs.ref || "
+        "steps.base_validator.outputs.plan_option == 'true' && "
+        "inputs.docs_ebus_pin || inputs.docs_eebus_owner_ref }}"
+    )
+    assert env["BASE_PLAN_OPTION"] == (
+        "${{ steps.base_validator.outputs.plan_option }}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("bootstrap", "plan_option", "selected"),
+    (
+        ("false", "false", OWNER_MANIFEST_CHECKOUT),
+        ("false", "true", BASE_OWNER_CHECKOUT),
+        ("true", "true", "checkouts/docs-validator"),
+        ("true", "false", "checkouts/docs-validator"),
+    ),
+    ids=("current-base", "old-base", "bootstrap-old", "bootstrap-current"),
+)
+def test_trusted_prior_manifest_checkout_selection(
+    tmp_path: pathlib.Path, bootstrap: str, plan_option: str, selected: str
+) -> None:
+    script = trusted_prior_workflow_step(
+        REPO_ROOT / ".github/workflows/platform-contracts-combined-ref.yml"
+    )["run"]
     workspace = tmp_path / "workspace"
-    platform_base = workspace / "checkouts/docs-base"
-    platform_base.mkdir(parents=True)
-    (platform_base / "README.md").write_text("platform base\n", encoding="utf-8")
-    commit_fixture(platform_base, "helianthus-docs")
-    owner = workspace / OWNER_MANIFEST_CHECKOUT
-    expected = b"schema: pinned-owner-manifest\n"
-    owner.mkdir(parents=True)
-    manifest = owner / MANIFEST_PATH
-    manifest.parent.mkdir(parents=True)
-    manifest.write_bytes(expected)
-    pin_ref = commit_fixture(owner, "helianthus-docs-ebus")
+    revisions: dict[str, str] = {}
+    for checkout in (
+        "checkouts/docs-base",
+        "checkouts/docs-validator",
+        BASE_OWNER_CHECKOUT,
+        OWNER_MANIFEST_CHECKOUT,
+    ):
+        root = workspace / checkout
+        manifest = root / MANIFEST_PATH
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(f"schema: {checkout}\n", encoding="utf-8")
+        revisions[checkout] = commit_fixture(root, "helianthus-docs-eebus")
     runner_temp = tmp_path / "runner-temp"
     runner_temp.mkdir()
     github_output = tmp_path / "github-output.txt"
-    env = os.environ.copy()
-    env.pop("BOOTSTRAP", None)
-    env.update(
-        {
-            "GITHUB_WORKSPACE": str(workspace),
-            "RUNNER_TEMP": str(runner_temp),
-            "GITHUB_RUN_ID": "343",
-            "GITHUB_RUN_ATTEMPT": "1",
-            "GITHUB_OUTPUT": str(github_output),
-            "TRUSTED_BASE_REF": pin_ref,
-        }
-    )
     result = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
         check=False,
         capture_output=True,
         text=True,
         cwd=workspace,
-        env=env,
+        env={
+            **os.environ,
+            "BOOTSTRAP": bootstrap,
+            "BASE_PLAN_OPTION": plan_option,
+            "GITHUB_WORKSPACE": str(workspace),
+            "RUNNER_TEMP": str(runner_temp),
+            "GITHUB_RUN_ID": "343",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_OUTPUT": str(github_output),
+            "TRUSTED_BASE_REF": revisions[selected],
+        },
     )
     assert result.returncode == 0, result.stderr
     output = github_output.read_text(encoding="utf-8").strip()
-    assert output.startswith("path=")
-    materialized_path = output.removeprefix("path=")
-    assert materialized_path
-    materialized = pathlib.Path(materialized_path)
+    materialized = pathlib.Path(output.removeprefix("path="))
     assert materialized.is_relative_to(runner_temp)
-    assert materialized.read_bytes() == expected
+    assert materialized.read_text(encoding="utf-8") == f"schema: {selected}\n"
+
+
+def owner_checkout(
+    root: pathlib.Path, manifest: bytes, repository: str
+) -> pathlib.Path:
+    path = root / MANIFEST_PATH
+    path.parent.mkdir(parents=True)
+    path.write_bytes(manifest)
+    commit_fixture(root, repository)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("repository", "accepted"),
+    (
+        ("helianthus-docs-eebus", True),
+        ("helianthus-docs-ebus", False),
+        ("helianthus-docs", False),
+        ("Example/helianthus-docs-eebus", False),
+    ),
+)
+def test_combined_ref_owner_manifest_repository(
+    tmp_path: pathlib.Path, repository: str, accepted: bool
+) -> None:
+    validator = load_validator()
+    workspace = build_workspace(tmp_path / "workspace")
+    owner = owner_checkout(
+        tmp_path / "owner",
+        (workspace.docs / MANIFEST_PATH).read_bytes(),
+        repository,
+    )
+    diagnostics = validator.validate_workspace(
+        docs_root=workspace.docs,
+        docs_eebus_root=workspace.docs_eebus,
+        eebusreg_root=workspace.eebusreg,
+        mode="combined-ref",
+        docs_ref=workspace.docs_ref,
+        docs_eebus_ref=workspace.docs_eebus_ref,
+        eebusreg_ref=workspace.eebusreg_ref,
+        docs_repository=workspace.docs_repository,
+        enforce_through=workspace.enforce_through,
+        toolchain_mode=workspace.toolchain_mode,
+        owner_manifest_root=owner,
+        _current_manifest_version=1,
+        _m625_required=False,
+    )
+    assert ("input.repository-root" not in diagnostics) is accepted
+    if accepted:
+        assert diagnostics == validate(validator, workspace)
+
+
+def test_combined_ref_owner_may_be_the_docs_eebus_candidate_checkout(
+    tmp_path: pathlib.Path,
+) -> None:
+    workspace = build_workspace(tmp_path)
+    validator = load_validator()
+    assert validate(validator, workspace) == []
+    diagnostics = validator.validate_workspace(
+        docs_root=workspace.docs,
+        docs_eebus_root=workspace.docs_eebus,
+        eebusreg_root=workspace.eebusreg,
+        mode="combined-ref",
+        docs_ref=workspace.docs_ref,
+        docs_eebus_ref=workspace.docs_eebus_ref,
+        eebusreg_ref=workspace.eebusreg_ref,
+        docs_repository=workspace.docs_repository,
+        enforce_through=workspace.enforce_through,
+        toolchain_mode=workspace.toolchain_mode,
+        owner_manifest_root=workspace.docs_eebus,
+        _current_manifest_version=1,
+        _m625_required=False,
+    )
+    # The candidate has no manifest here; only the root itself is judged.
+    assert "input.repository-root" not in diagnostics
+
+
+@pytest.mark.parametrize(
+    ("repository", "expected"),
+    (
+        ("helianthus-docs-eebus", []),
+        ("helianthus-docs-ebus", ["input.repository-root"]),
+    ),
+)
+def test_repository_validation_of_this_checkout_with_the_docs_eebus_owner(
+    tmp_path: pathlib.Path, repository: str, expected: list[str]
+) -> None:
+    owner = owner_manifest_root()
+    if repository != "helianthus-docs-eebus":
+        owner = tmp_path / "owner"
+        for relative in (
+            MANIFEST_PATH,
+            pathlib.Path("docs/platform/manifests/msp-0625-public-inputs.yaml"),
+            pathlib.Path("docs/platform/msp-0625-public-acquisition-methodology.md"),
+        ):
+            target = owner / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((owner_manifest_root() / relative).read_bytes())
+        commit_fixture(owner, repository)
+    diagnostics = load_validator().validate_repository(
+        docs_root=REPO_ROOT,
+        docs_repository=os.environ.get(
+            "PLATFORM_DOCS_REPOSITORY", "Project-Helianthus/helianthus-docs"
+        ),
+        mode="repository",
+        enforce_through=CLEAN_STAGE,
+        toolchain_mode="supported",
+        prior_manifest=owner_manifest_root() / MANIFEST_PATH,
+        owner_manifest_root=owner,
+        m625_docs_eebus_root=pathlib.Path(
+            os.environ["PLATFORM_M625_DOCS_EEBUS_ROOT"]
+        ),
+    )
+    assert diagnostics == expected
+
+
+@pytest.mark.parametrize(
+    ("entry_id", "with_owner_root", "in_owner", "in_candidate", "expected"),
+    (
+        (M625_ENTRY_ID, True, True, False, set()),
+        (M625_ENTRY_ID, True, False, True, {"artifact.owner"}),
+        ("eebus-protocol", True, True, False, {"artifact.owner"}),
+        ("eebus-protocol", True, False, True, set()),
+        (M625_ENTRY_ID, False, True, False, {"artifact.owner"}),
+        (M625_ENTRY_ID, False, False, True, set()),
+    ),
+    ids=(
+        "page-from-owner",
+        "page-missing-in-owner",
+        "other-entry-missing-in-candidate",
+        "other-entry-from-candidate",
+        "no-owner-root-page-missing",
+        "no-owner-root-page-present",
+    ),
+)
+def test_only_the_m625_page_is_read_from_the_owner_checkout(
+    tmp_path: pathlib.Path,
+    entry_id: str,
+    with_owner_root: bool,
+    in_owner: bool,
+    in_candidate: bool,
+    expected: set[str],
+) -> None:
+    location = {"repository": "helianthus-docs-eebus", "path": "docs/page.md"}
+    manifest = {
+        "entries": [
+            {
+                "id": entry_id,
+                "state": "active",
+                "owner": location,
+                "source": location,
+            }
+        ]
+    }
+    roots = {}
+    for name, present in (("owner", in_owner), ("candidate", in_candidate)):
+        root = tmp_path / name
+        (root / "docs").mkdir(parents=True)
+        if present:
+            (root / location["path"]).write_text("page\n", encoding="utf-8")
+        roots[name] = root
+    assert load_validator()._workspace_artifact_categories(
+        manifest,
+        {"helianthus-docs-eebus": roots["candidate"]},
+        roots["owner"] if with_owner_root else None,
+    ) == expected
+
+
+@pytest.mark.parametrize("page_in_owner", (True, False))
+def test_combined_ref_finds_the_m625_page_in_the_owner_checkout(
+    tmp_path: pathlib.Path, page_in_owner: bool
+) -> None:
+    validator = load_validator()
+    workspace = build_workspace(tmp_path / "workspace")
+    manifest = yaml.safe_load(
+        (workspace.docs / MANIFEST_PATH).read_text(encoding="utf-8")
+    )
+    page = validator.M625_CROSS_SEED_PATH
+    location = {"repository": "helianthus-docs-eebus", "path": page.as_posix()}
+    entry = copy.deepcopy(manifest["entries"][0])
+    entry.update(
+        {
+            "id": M625_ENTRY_ID,
+            "surface": "platform",
+            "state": "active",
+            "owner": location,
+            "source": location,
+        }
+    )
+    manifest["entries"].append(entry)
+    owner = tmp_path / "owner"
+    (owner / MANIFEST_PATH).parent.mkdir(parents=True)
+    (owner / MANIFEST_PATH).write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
+    )
+    if page_in_owner:
+        (owner / page).write_text("page\n", encoding="utf-8")
+    commit_fixture(owner, "helianthus-docs-eebus")
+    diagnostics = validator.validate_workspace(
+        docs_root=workspace.docs,
+        docs_eebus_root=workspace.docs_eebus,
+        eebusreg_root=workspace.eebusreg,
+        mode="combined-ref",
+        docs_ref=workspace.docs_ref,
+        docs_eebus_ref=workspace.docs_eebus_ref,
+        eebusreg_ref=workspace.eebusreg_ref,
+        docs_repository=workspace.docs_repository,
+        enforce_through=workspace.enforce_through,
+        toolchain_mode=workspace.toolchain_mode,
+        owner_manifest_root=owner,
+        _current_manifest_version=1,
+        _m625_required=False,
+    )
+    assert not (workspace.docs_eebus / page).exists()
+    assert ("artifact.owner" in diagnostics) is not page_in_owner
+
+
+def test_local_gates_ask_for_no_plans_repository() -> None:
+    for path in (REPO_ROOT / "scripts/ci_local.sh", MAKEFILE_PATH):
+        text = path.read_text(encoding="utf-8")
+        assert "EXECUTION_PLANS" not in text
+        assert retired_plan_option() not in text
 
 
 @pytest.mark.parametrize("path,required_terms", PAGE_REQUIRED_TERMS.items())
@@ -3151,7 +3610,7 @@ def test_clean_keeps_code_repo_gate_for_nonwithdrawn_entries(
                     created_at="2026-01-01T00:00:00Z",
                     expires_at="2026-01-15T00:00:00Z",
                     source_issue=(
-                        "Project-Helianthus/helianthus-execution-plans#58"
+                        "Project-Helianthus/helianthus-docs-eebus#58"
                     ),
                 ),
             }
@@ -3270,7 +3729,7 @@ def test_withdrawn_code_repo_cleanup_is_immediate_before_clean(
                 "lifecycle": lifecycle(
                     created_at="2026-01-01T00:00:00Z",
                     source_issue=(
-                        "Project-Helianthus/helianthus-execution-plans#58"
+                        "Project-Helianthus/helianthus-docs-eebus#58"
                     ),
                     cleanup_required=True,
                 ),

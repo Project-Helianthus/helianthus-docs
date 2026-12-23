@@ -155,12 +155,6 @@ M625_REQUIRED_DELIVERABLE = {
     "input_binding": M625_INPUTS_PATH,
     "milestone": "MSP-DOCS-CLEAN",
 }
-M625_PLAN_URL = (
-    "https://github.com/Project-Helianthus/helianthus-execution-plans/blob/"
-    "fb384ab57d79f0020c54d2c66416e8a7666f0ceb/"
-    "multi-runtime-semantic-platform.locked/"
-    "118-w30-26-m625-raw-spine-feature-acquisition.md"
-)
 M625_PROVENANCE_URL = (
     "https://api.github.com/repositories/1293598306/contents/"
     "development/msp-0625-provenance-policy.md"
@@ -172,18 +166,6 @@ M625_ARCHITECTURE_URL = (
     "?ref=cedf238e34f879815ba773e9cd76b2b31c2822a3"
 )
 M625_EXTERNAL_INPUTS = (
-    {
-        "repository": "Project-Helianthus/helianthus-execution-plans",
-        "ref": "fb384ab57d79f0020c54d2c66416e8a7666f0ceb",
-        "path": (
-            "multi-runtime-semantic-platform.locked/"
-            "118-w30-26-m625-raw-spine-feature-acquisition.md"
-        ),
-        "content_sha256": (
-            "21c4e525a39090a1c4f4ca6efdedb05978bc9f7588f9acbcaa6039fc21fa4536"
-        ),
-        "url": M625_PLAN_URL,
-    },
     {
         "repository": "Project-Helianthus/helianthus-docs-eebus",
         "ref": "cedf238e34f879815ba773e9cd76b2b31c2822a3",
@@ -1471,6 +1453,24 @@ def _artifact_categories(
     return categories
 
 
+def _workspace_artifact_categories(
+    manifest: dict[str, Any],
+    roots: Mapping[str, pathlib.Path],
+    owner_root: pathlib.Path | None,
+) -> set[str]:
+    """The M6.25 page is read from the owner manifest checkout when one is given."""
+    if owner_root is None:
+        return _artifact_categories(manifest, roots)
+    page = [e for e in manifest["entries"] if e["id"] == M625_CROSS_SEED_ID]
+    rest = [e for e in manifest["entries"] if e["id"] != M625_CROSS_SEED_ID]
+    return _artifact_categories(
+        {**manifest, "entries": rest}, roots
+    ) | _artifact_categories(
+        {**manifest, "entries": page},
+        {**roots, "helianthus-docs-eebus": owner_root},
+    )
+
+
 def _expiry_categories(
     manifest: dict[str, Any], evaluated_at: str | None, evaluation_source: str | None
 ) -> set[str]:
@@ -2188,7 +2188,6 @@ def _m625_structure_categories(text: str) -> set[str]:
 
     source_links = set(_markdown_links(text, include_rendered=False))
     expected_links = {
-        M625_PLAN_URL,
         M625_PROVENANCE_URL,
         M625_ARCHITECTURE_URL,
     }
@@ -2448,7 +2447,6 @@ def validate_repository(
     evaluated_at: str | None = None,
     evaluation_source: str | None = None,
     m625_docs_eebus_root: pathlib.Path | None = None,
-    m625_execution_plans_root: pathlib.Path | None = None,
     owner_manifest_root: pathlib.Path | None = None,
     _current_manifest_version: int = 2,
     _m625_required: bool = True,
@@ -2465,7 +2463,7 @@ def validate_repository(
         categories.add("input.repository-root")
     manifest_root = pathlib.Path(owner_manifest_root) if owner_manifest_root is not None else root
     owner_root_valid = owner_manifest_root is None or _repository_root_valid(
-        manifest_root, "Project-Helianthus/helianthus-docs-ebus"
+        manifest_root, "Project-Helianthus/helianthus-docs-eebus"
     )
     if not owner_root_valid:
         categories.add("input.repository-root")
@@ -2479,7 +2477,7 @@ def validate_repository(
     categories.update(_enforcement_categories(manifest, enforce_through))
     roots = {"helianthus-docs": root} if root_valid else {}
     if owner_manifest_root is not None and owner_root_valid:
-        roots["helianthus-docs-ebus"] = manifest_root
+        roots["helianthus-docs-eebus"] = manifest_root
     categories.update(_state_categories(manifest, roots))
     categories.update(_artifact_categories(manifest, roots))
     categories.update(_ownership_copy_categories(root))
@@ -2489,12 +2487,8 @@ def validate_repository(
             _m625_cross_seed_categories(
                 manifest_root,
                 manifest,
-                {
-                    "Project-Helianthus/helianthus-docs-eebus": m625_docs_eebus_root,
-                    "Project-Helianthus/helianthus-execution-plans": m625_execution_plans_root,
-                }
+                {"Project-Helianthus/helianthus-docs-eebus": m625_docs_eebus_root}
                 if m625_docs_eebus_root is not None
-                and m625_execution_plans_root is not None
                 else {},
             )
         )
@@ -2539,7 +2533,6 @@ def validate_workspace(
     toolchain_mode: str,
     prior_manifest: pathlib.Path | None = None,
     m625_docs_eebus_root: pathlib.Path | None = None,
-    m625_execution_plans_root: pathlib.Path | None = None,
     owner_manifest_root: pathlib.Path | None = None,
     _current_manifest_version: int = 2,
     _m625_required: bool = True,
@@ -2584,16 +2577,17 @@ def validate_workspace(
     if owner_manifest_root is not None:
         manifest_root = pathlib.Path(owner_manifest_root)
         if not _repository_root_valid(
-            manifest_root, "Project-Helianthus/helianthus-docs-ebus"
+            manifest_root, "Project-Helianthus/helianthus-docs-eebus"
         ):
             categories.add("input.repository-root")
         else:
             resolved_owner = manifest_root.resolve(strict=True)
-            if resolved_owner in resolved:
+            existing = valid_roots.get("helianthus-docs-eebus")
+            if resolved_owner in resolved and (
+                existing is None
+                or existing.resolve(strict=True) != resolved_owner
+            ):
                 categories.add("input.repository-root")
-            else:
-                resolved.add(resolved_owner)
-                valid_roots["helianthus-docs-ebus"] = manifest_root
 
     manifest, manifest_categories = _validated_manifest(
         manifest_root,
@@ -2605,7 +2599,13 @@ def validate_workspace(
     categories.update(_history_categories(manifest, prior_manifest))
     categories.update(_enforcement_categories(manifest, enforce_through))
     categories.update(_state_categories(manifest, valid_roots, refs))
-    categories.update(_artifact_categories(manifest, valid_roots))
+    categories.update(
+        _workspace_artifact_categories(
+            manifest,
+            valid_roots,
+            None if owner_manifest_root is None else manifest_root,
+        )
+    )
     categories.update(_ownership_copy_categories(roots["helianthus-docs"]))
     categories.update(_code_repo_categories(manifest, valid_roots, enforce_through))
     categories.update(_privacy_categories(roots["helianthus-docs"]))
@@ -2614,12 +2614,8 @@ def validate_workspace(
             _m625_cross_seed_categories(
                 manifest_root,
                 manifest,
-                {
-                    "Project-Helianthus/helianthus-docs-eebus": m625_docs_eebus_root,
-                    "Project-Helianthus/helianthus-execution-plans": m625_execution_plans_root,
-                }
+                {"Project-Helianthus/helianthus-docs-eebus": m625_docs_eebus_root}
                 if m625_docs_eebus_root is not None
-                and m625_execution_plans_root is not None
                 else {},
             )
         )
@@ -2665,7 +2661,6 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--evaluation-source")
     parser.add_argument("--prior-manifest", type=pathlib.Path)
     parser.add_argument("--m625-docs-eebus-root", type=pathlib.Path)
-    parser.add_argument("--m625-execution-plans-root", type=pathlib.Path)
     parser.add_argument("--owner-manifest-root", type=pathlib.Path)
     parser.add_argument("--enforce-through", required=True, choices=MILESTONES)
     parser.add_argument(
@@ -2687,7 +2682,6 @@ def main(argv: list[str] | None = None) -> int:
             evaluated_at=args.evaluated_at,
             evaluation_source=args.evaluation_source,
             m625_docs_eebus_root=args.m625_docs_eebus_root,
-            m625_execution_plans_root=args.m625_execution_plans_root,
             owner_manifest_root=args.owner_manifest_root,
         )
     elif args.docs_eebus_root is None or args.eebusreg_root is None:
@@ -2706,7 +2700,6 @@ def main(argv: list[str] | None = None) -> int:
             toolchain_mode=args.toolchain_mode,
             prior_manifest=args.prior_manifest,
             m625_docs_eebus_root=args.m625_docs_eebus_root,
-            m625_execution_plans_root=args.m625_execution_plans_root,
             owner_manifest_root=args.owner_manifest_root,
         )
     for diagnostic in diagnostics:

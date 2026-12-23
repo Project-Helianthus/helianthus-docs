@@ -3,9 +3,6 @@
 # Usage:
 #   make validate-schemas      # runtime-state JSON Schema gate (M0_DOC_GATE)
 #   make ci-local              # full local CI suite (ci_local.sh)
-#
-# Plans referenced:
-#   - runtime-state-w19-26.implementing (validate-schemas: AD05/AD22 acceptance)
 
 PLATFORM_TOOLCHAIN_MODE ?= supported
 
@@ -25,16 +22,15 @@ validate-schemas:
 validate-platform-contracts:
 	@test -n "$(OWNER_MANIFEST_ROOT)" || (echo "OWNER_MANIFEST_ROOT is required" >&2; exit 2)
 	@test -n "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" || (echo "PLATFORM_M625_DOCS_EEBUS_ROOT is required" >&2; exit 2)
-	@test -n "$(PLATFORM_M625_EXECUTION_PLANS_ROOT)" || (echo "PLATFORM_M625_EXECUTION_PLANS_ROOT is required" >&2; exit 2)
 	@python3 -m pytest -q tests/test_platform_contracts.py
-	@python3 scripts/validate_platform_contracts.py --mode repository --docs-root . --owner-manifest-root "$(OWNER_MANIFEST_ROOT)" --prior-manifest "$(OWNER_MANIFEST_ROOT)/docs/platform/manifests/eebus-doc-ownership.yaml" --m625-docs-eebus-root "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" --m625-execution-plans-root "$(PLATFORM_M625_EXECUTION_PLANS_ROOT)" --enforce-through MSP-DOCS-CLEAN --toolchain-mode "$(PLATFORM_TOOLCHAIN_MODE)"
+	@python3 scripts/validate_platform_contracts.py --mode repository --docs-root . --owner-manifest-root "$(OWNER_MANIFEST_ROOT)" --prior-manifest "$(OWNER_MANIFEST_ROOT)/docs/platform/manifests/eebus-doc-ownership.yaml" --m625-docs-eebus-root "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" --enforce-through MSP-DOCS-CLEAN --toolchain-mode "$(PLATFORM_TOOLCHAIN_MODE)"
 
 validate-platform-combined-ref:
 	@test -n "$(DOCS_EEBUS_ROOT)" && test -n "$(EEBUSREG_ROOT)"
 	@test -n "$(DOCS_REF)" && test -n "$(DOCS_EEBUS_REF)" && test -n "$(EEBUSREG_REF)"
 	@test -n "$(PRIOR_MANIFEST)" && test -n "$(ENFORCE_THROUGH)"
-	@test -n "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" && test -n "$(PLATFORM_M625_EXECUTION_PLANS_ROOT)"
-	@python3 scripts/validate_platform_combined_ref.py --docs-root . --docs-eebus-root "$(DOCS_EEBUS_ROOT)" --eebusreg-root "$(EEBUSREG_ROOT)" --m625-docs-eebus-root "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" --m625-execution-plans-root "$(PLATFORM_M625_EXECUTION_PLANS_ROOT)" --docs-ref "$(DOCS_REF)" --docs-eebus-ref "$(DOCS_EEBUS_REF)" --eebusreg-ref "$(EEBUSREG_REF)" --prior-manifest "$(PRIOR_MANIFEST)" --enforce-through "$(ENFORCE_THROUGH)" --toolchain-mode "$(PLATFORM_TOOLCHAIN_MODE)"
+	@test -n "$(PLATFORM_M625_DOCS_EEBUS_ROOT)"
+	@python3 scripts/validate_platform_combined_ref.py --docs-root . --docs-eebus-root "$(DOCS_EEBUS_ROOT)" --eebusreg-root "$(EEBUSREG_ROOT)" --m625-docs-eebus-root "$(PLATFORM_M625_DOCS_EEBUS_ROOT)" --docs-ref "$(DOCS_REF)" --docs-eebus-ref "$(DOCS_EEBUS_REF)" --eebusreg-ref "$(EEBUSREG_REF)" --prior-manifest "$(PRIOR_MANIFEST)" --enforce-through "$(ENFORCE_THROUGH)" --toolchain-mode "$(PLATFORM_TOOLCHAIN_MODE)"
 
 validate-platform-expiry:
 	@test -n "$(EVALUATED_AT)" || (echo "EVALUATED_AT is required" >&2; exit 2)
