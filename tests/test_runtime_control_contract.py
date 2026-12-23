@@ -1423,6 +1423,182 @@ def test_recovery_checker_cli_rejects_member_in_running_example(tmp_path: Path) 
     assert "invalid G5 closed data examples" in result.stderr
 
 
+# --- Optional `failure` member of the G5 driver object -----------------------
+#
+# As above, every case mutates exactly one thing in an otherwise valid object
+# and calls the checker's object-level rule.
+
+def failed_driver() -> dict:
+    return copy.deepcopy({
+        "driver_id": "ebus.primary", "enabled": True, "desired_state": "RUNNING",
+        "desired_revision": "7", "observed_state": "FAILED",
+        "reason": "PROVIDER_UNAVAILABLE", "safety_quarantined": False, "revision": "31",
+        "failure": {"class": "DIAL_FAILED", "cause": "dial: connection refused"},
+    })
+
+
+def with_failure(**changes) -> dict:
+    driver = failed_driver()
+    driver["failure"].update(changes)
+    return driver
+
+
+FAILURE_FIELDS = ("class", "cause")
+
+
+def test_failure_driver_object_accepts_failed_with_and_without_member() -> None:
+    assert checker.driver_object(failed_driver())
+    optional = failed_driver()
+    del optional["failure"]
+    assert checker.driver_object(optional)
+
+
+@pytest.mark.parametrize("state", [s for s in OBSERVED_STATES if s != "FAILED"])
+def test_failure_driver_object_rejects_member_outside_failed(state) -> None:
+    # Catches a producer rule that admits `failure` in this observed state.
+    driver = failed_driver()
+    driver["observed_state"] = state
+    assert not checker.driver_object(driver)
+    del driver["failure"]
+    assert checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("state", ["CONFIG_INVALID", "failed", "", None, ["FAILED"]])
+def test_failure_driver_object_rejects_non_state_values(state) -> None:
+    driver = failed_driver()
+    driver["observed_state"] = state
+    assert not checker.driver_object(driver)
+
+
+def test_failure_driver_object_reason_alone_does_not_admit_member() -> None:
+    driver = failed_driver()
+    driver["observed_state"] = "STOPPED"
+    driver["reason"] = "CLOSE_UNCONFIRMED"
+    assert not checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("state", ["BACKOFF", "FAILED"])
+def test_failure_and_recovery_never_appear_together(state) -> None:
+    driver = backoff_driver()
+    driver["failure"] = failed_driver()["failure"]
+    driver["observed_state"] = state
+    assert not checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("value", [None, {}, [], "", 0, False, [failed_driver()["failure"]]])
+def test_failure_driver_object_rejects_non_object_failure(value) -> None:
+    driver = failed_driver()
+    driver["failure"] = value
+    assert not checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("member", [
+    "extra", "Class", "attempt", "next_attempt_at", "last_failure_class",
+    "last_failure_cause", "Failure",
+])
+def test_failure_driver_object_stays_closed(member) -> None:
+    top = failed_driver()
+    top[member] = 1
+    assert not checker.driver_object(top)
+    inner = failed_driver()
+    inner["failure"][member] = 1
+    assert not checker.driver_object(inner)
+
+
+@pytest.mark.parametrize("member", sorted(checker.DRIVER_MEMBERS))
+def test_failure_driver_object_requires_existing_members(member) -> None:
+    driver = failed_driver()
+    del driver[member]
+    assert not checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("member", FAILURE_FIELDS)
+def test_failure_object_requires_every_member(member) -> None:
+    # One case per field: dropping this member must be refused.
+    driver = failed_driver()
+    del driver["failure"][member]
+    assert not checker.driver_object(driver)
+
+
+@pytest.mark.parametrize("failure_class", ["DIAL_FAILED", "TIMEOUT", "TRANSPORT_CLOSED", "OTHER"])
+def test_failure_class_accepts_closed_set(failure_class) -> None:
+    assert checker.driver_object(with_failure(**{"class": failure_class}))
+
+
+@pytest.mark.parametrize("failure_class", [
+    "dial_failed", "Timeout", "UNKNOWN", "NONE", "CONFIG_INVALID", "PROVIDER_UNAVAILABLE",
+    "DIAL_FAILED ", "", None, 1, True, ["TIMEOUT"], {"TIMEOUT": 1},
+])
+def test_failure_class_rejects(failure_class) -> None:
+    assert not checker.driver_object(with_failure(**{"class": failure_class}))
+
+
+@pytest.mark.parametrize("cause", [
+    "", "dial: connection refused", "i/o timeout", " ~", "x" * 160,
+])
+def test_failure_cause_accepts(cause) -> None:
+    assert checker.driver_object(with_failure(cause=cause))
+
+
+@pytest.mark.parametrize("cause", [
+    "x" * 161, "x" * 1000,
+    "caf\u00e9", "line\nbreak", "tab\there", "nul\x00", "del\x7f", "\u2028",
+    None, 5, True, ["x"], {"cause": "x"},
+])
+def test_failure_cause_rejects_length_type_and_charset(cause) -> None:
+    assert not checker.driver_object(with_failure(cause=cause))
+
+
+@pytest.mark.parametrize("cause", ADDRESS_CAUSES)
+def test_failure_cause_rejects_address_shapes(cause) -> None:
+    assert not checker.driver_object(with_failure(cause=cause))
+
+
+def test_failure_contract_text_matches_checker_constants() -> None:
+    text = checker.normalize(DOCUMENTS[checker.MCP])
+    assert checker.FAILURE_STATES == {"FAILED"}
+    assert set(FAILURE_FIELDS) == checker.FAILURE_MEMBERS
+    assert ("`failure` reports why a driver is in `FAILED`, and is present only while "
+            "`observed_state` is `FAILED`.") in text
+    assert "`class` is a string from the closed `last_failure_class` set above" in text
+    assert "under every rule stated above for `last_failure_cause`" in text
+    assert "a gateway that has no detail leaves it out" in text
+
+
+@pytest.mark.parametrize("opening", [
+    "`failure` reports why", "When present, `failure`", "The `OTHER` row above",
+    "`failure` follows the compatibility rule",
+])
+def test_failure_prose_is_frozen_in_the_section(opening) -> None:
+    rule = next(r for r in checker.RULES if r["start"] == "### Read and mutation data")
+    note = next(clause for clause in rule["required"] if clause.startswith(opening))
+    documents = dict(DOCUMENTS)
+    documents[checker.MCP] = documents[checker.MCP].replace(note, "", 1)
+    assert any(f"changed obligation: {opening}" in error
+               for error in checker.validate(documents))
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ('"observed_state": "FAILED"', '"observed_state": "STOPPED"'),
+    ('"reason": "PROVIDER_UNAVAILABLE",', '"reason": "PROVIDER_UNAVAILABLE", "extra": true,'),
+    ('"failure": {', '"failure": null, "failure": {'),
+    ('"failure": {', '"failure": {"extra": true, '),
+    ('"class": "DIAL_FAILED",', ''),
+    ('"class": "DIAL_FAILED"', '"class": "UNKNOWN"'),
+    ('"cause": "dial: connection refused"', '"cause": "dial 192.0.2.10:9000: refused"'),
+    ('"revision": "31"', '"revision": "30"'),
+    # The member added to the BACKOFF example and to the RUNNING example.
+    ('"recovery": {', '"failure": {"class": "OTHER", "cause": ""}, "recovery": {'),
+    ('"observed_state": "RUNNING"',
+     '"observed_state": "RUNNING", "failure": {"class": "OTHER", "cause": ""}'),
+])
+def test_failure_mcp_rejects_wire_drift(before, after) -> None:
+    documents = dict(DOCUMENTS)
+    assert before in documents[checker.MCP]
+    documents[checker.MCP] = documents[checker.MCP].replace(before, after, 1)
+    assert f"{checker.MCP}: invalid G5 closed data examples" in checker.validate(documents)
+
+
 @pytest.mark.parametrize("O02_field", ["text", "rules", "options"])
 def test_O02_parser_key_fields(O02_field):
     O02_parser = O02_cached_parser()
@@ -1658,7 +1834,7 @@ def test_exact_g5_fence_inventory_cannot_omit_rule(rule, monkeypatch):
 
 
 @pytest.mark.parametrize("start,count,error", [
-    ("### Read and mutation data", 3, "invalid G5 closed data examples"),
+    ("### Read and mutation data", 4, "invalid G5 closed data examples"),
     (checker.UNAVAILABLE_SECTION, 2, "invalid unavailable-read failure envelopes"),
 ])
 @pytest.mark.parametrize("info", ["json", "json example", "text", ""])

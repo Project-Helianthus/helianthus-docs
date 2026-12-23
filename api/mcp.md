@@ -119,7 +119,7 @@ construct a provider, open an endpoint, reconcile or poll in place of the servic
 List `data` has exactly `catalog_revision` and `drivers`. Get `data` has exactly
 `catalog_revision` and `driver`. Each driver object projects the landed cached
 `DriverStatus` with exactly these fields; every member except the optional
-`recovery` is always present:
+`recovery` and `failure` is always present:
 
 | Wire field | Internal field / meaning |
 |---|---|
@@ -132,8 +132,10 @@ List `data` has exactly `catalog_revision` and `drivers`. Get `data` has exactly
 | `safety_quarantined` | `SafetyQuarantined`, unproven native close |
 | `revision` | `Revision`, catalog/view revision string |
 | `recovery` | Optional recovery schedule, present only while `observed_state` is `BACKOFF`; defined below |
+| `failure` | Optional cause of a failed driver, present only while `observed_state` is `FAILED`; defined below |
 
-The driver object stays closed except for that one optional member. `recovery`
+The driver object stays closed except for two optional members, `recovery` and
+`failure`. `recovery`
 is present only while `observed_state` is `BACKOFF`. In `DISABLED`, `STOPPED`,
 `STARTING`, `RUNNING`, `DEGRADED`, `STOPPING` and `FAILED` it is absent: never
 `null`, never an empty object. `RETRY_SCHEDULED` is a `reason` value that
@@ -180,11 +182,36 @@ pre-1.0 rule above governs: this change is recorded by this documentation, the
 updated examples and the pull request, and `meta.contract` stays `major: 1`,
 `minor: 0`.
 
-The examples below show one `BACKOFF` driver with `recovery` and one `RUNNING`
-driver without it. The committed checker rejects `recovery` in every other
-observed state, any other driver member, and a `recovery` object with a missing,
-extra, out-of-range or malformed member. Gateway output goldens must cover the
-same cases.
+`failure` reports why a driver is in `FAILED`, and is present only while
+`observed_state` is `FAILED`. In `DISABLED`, `STOPPED`, `STARTING`, `RUNNING`,
+`DEGRADED`, `BACKOFF` and `STOPPING` it is absent: never `null`, never an empty
+object. A driver in `FAILED` may omit it: a gateway that has no detail leaves it
+out. Reads still perform no endpoint I/O: the member reports cached detail.
+
+When present, `failure` is a closed object with exactly two members, both
+required. `class` is a string from the closed `last_failure_class` set above,
+with the meanings in its table. `cause` is a string of display text under every
+rule stated above for `last_failure_cause`: its length, its character range and
+the removal of every address by the gateway. Consumers display `cause` and do not
+parse it; the machine-readable member is `class`. Accepted-mutation data and
+`REVISION_CONFLICT` data never carry `failure`; the member adds no tool,
+argument, error code or GraphQL field.
+
+The `OTHER` row above is worded for a retryable failure. Whether `OTHER` also
+names a `FAILED` cause that is not retryable is **Unknown**.
+
+`failure` follows the compatibility rule of `recovery`: it is an additive,
+optional member, and `meta.contract` stays `major: 1`, `minor: 0`. Its addition
+changes only responses for drivers in `FAILED`. A consumer that rejects unknown
+driver members must accept `failure` before it reads from a gateway that
+publishes it.
+
+The examples below show one `BACKOFF` driver with `recovery`, one `RUNNING`
+driver with neither optional member and one `FAILED` driver with `failure`. The
+committed checker rejects `recovery` in every state but `BACKOFF`, `failure` in
+every state but `FAILED`, any other driver member, and a `recovery` or `failure`
+object with a missing, extra, out-of-range or malformed member. Gateway output
+goldens must cover the same cases.
 
 List includes every registered driver, sorted bytewise by `driver_id`, with
 `drivers: []` for an empty catalog. Entries and `catalog_revision` come from
@@ -313,6 +340,28 @@ observation):
     "reason": "NONE",
     "safety_quarantined": false,
     "revision": "30"
+  }
+}
+```
+
+Synthetic get `data` example for a driver in `FAILED` (not a live observation):
+
+```json
+{
+  "catalog_revision": "31",
+  "driver": {
+    "driver_id": "ebus.primary",
+    "enabled": true,
+    "desired_state": "RUNNING",
+    "desired_revision": "7",
+    "observed_state": "FAILED",
+    "reason": "PROVIDER_UNAVAILABLE",
+    "safety_quarantined": false,
+    "revision": "31",
+    "failure": {
+      "class": "DIAL_FAILED",
+      "cause": "dial: connection refused"
+    }
   }
 }
 ```
@@ -783,8 +832,11 @@ before 1.0; all listed namespaces remain pre-stable.
 
 The machine-readable tables below are the complete scoped registration inventory.
 The subsequent bullets retain selected payload notes; they are not a second
-registration inventory. In particular, the adapter information tool is
-`ebus_v1_semantic_adapter_info_get`.
+registration inventory.
+
+The removed `ebus_v1_semantic_*` tools have no alias: their reads are members of
+the eBUS driver namespace `ebusreg`, read with `driver_member_get`, and their
+writes are its methods, called with `driver_method_call`.
 
 - Core stable (`ebus_v1_*`)
   - `ebus_v1_runtime_status_get`
@@ -823,41 +875,26 @@ registration inventory. In particular, the adapter information tool is
       the face's `static_seed` discovery source.
   - `ebus_v1_registry_planes_list`
   - `ebus_v1_registry_methods_list`
-  - `ebus_v1_semantic_zones_get`
-  - `ebus_v1_semantic_dhw_get`
-  - `ebus_v1_semantic_energy_totals_get`
-    - `data: null` until the energy merge store has accepted its first point;
-      energy is not persisted, so this holds after every gateway restart until
-      the first accepted energy point. The energy plane of
-      `ebus_v1_semantic_snapshot_get` follows the same rule, as does GraphQL
-      `energy_totals`.
-  - `ebus_v1_semantic_boiler_status_get`
   - `ebus_v1_semantic_system_get`
   - `ebus_v1_semantic_system_set_config`
-    - Required arguments: `field` and `value`, both strings; `field` accepts exactly the system setter keys of [Accepted system, zone and boiler setter keys](#accepted-system-zone-and-boiler-setter-keys), such as `dhw_outdoor_bivalence_temperature_limit`.
+    - A method of the eBUS driver namespace `ebusreg`, not a tool: call it with
+      `driver_method_call`.
+    - Its input is a JSON object with `field` and `value`, both strings; `field` accepts exactly the system setter keys of [Accepted system, zone and boiler setter keys](#accepted-system-zone-and-boiler-setter-keys), such as `dhw_outdoor_bivalence_temperature_limit`.
     - Returns the standard `meta`, `data`, `error` envelope, with
       `meta.contract`, `meta.consistency`, `meta.data_timestamp` and
-      `meta.data_hash`. The setter uses `LIVE` consistency.
-    - Success returns `data.success: true`, omits `data.error`, and leaves
-      top-level `error: null`. A bound rejection returns `data.success: false`
-      and `data.error` naming the active bound, with top-level `error: null`
-      and MCP `isError: true`, before any bus write. Error text includes
+      `meta.data_hash`. The call uses `LIVE` consistency.
+    - An accepted write returns `data.native`, the base64 form of
+      `{"success":true}`. A bound rejection returns `data.error` naming the
+      active bound, with top-level `error: null` and MCP `isError: false`,
+      before any bus write. Error text includes
       `controller profile <identity> allows [min, max]` or
       `controller identity unmatched (<reason>): conservative policy bound
       [-20, 50] applies`.
-  - `ebus_v1_semantic_circuits_get`
-  - `ebus_v1_semantic_radio_devices_get`
-    - `data: []` means the startup radio inventory probe completed without
-      publishable radio slots. `data: null` means the plane has not been
-      published yet.
-  - `ebus_v1_semantic_fm5_mode_get`
-    - stable scalar mode retained for existing consumers
-  - `ebus_v1_semantic_solar_get`
-  - `ebus_v1_semantic_cylinders_get`
-  - `ebus_v1_semantic_schedules_get`
-  - `ebus_v1_semantic_schedules_set_zone_time_program`
-  - `ebus_v1_semantic_schedules_set_dhw_time_program`
   - `ebus_v1_semantic_snapshot_get`
+    - The energy plane is `data: null` until the energy merge store has accepted
+      its first point; energy is not persisted, so this holds after every gateway
+      restart until the first accepted energy point. GraphQL `energy_totals`
+      follows the same rule.
   - `ebus_v1_snapshot_capture`
   - `ebus_v1_snapshot_drop`
   - `ebus_v1_rpc_invoke`
@@ -898,7 +935,6 @@ mcp-profiles:start
 | b503_enabled | ordinary | implemented |
 | bus_enabled | ordinary | implemented |
 | constructor | ordinary | implemented |
-| eebus_enabled | ordinary | implemented |
 | identification_enabled | ordinary | implemented |
 | modbus_production_0 | ordinary | implemented |
 | modbus_production_1 | ordinary | implemented |
@@ -908,15 +944,6 @@ mcp-profiles:start
 | modbus_production_5 | ordinary | implemented |
 | modbus_production_6 | ordinary | implemented |
 | modbus_production_7 | ordinary | implemented |
-| operator_capture_only | operator | implemented |
-| operator_commands_only | operator | implemented |
-| operator_composed | operator | implemented |
-| operator_disabled | operator | implemented |
-| operator_eebus_only | operator | implemented |
-| operator_enabled | operator | implemented |
-| operator_promotion_only | operator | implemented |
-| operator_source_disabled | operator_source | implemented |
-| operator_source_enabled | operator_source | implemented |
 | ordinary_composed | ordinary | implemented |
 | runtime_disabled | ordinary | implemented |
 | runtime_enabled | ordinary | implemented |
@@ -946,241 +973,86 @@ mcp-inventory:start
 
 | Tool | Surface | Profiles | Availability condition | Implementation source | Classification |
 |---|---|---|---|---|---|
-| ebus_v1_bus_identification_evidence_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/identification_evidence.go | implemented |
+| driver_member_get | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
+| driver_members_list | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
+| driver_method_call | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
+| driver_namespaces_list | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
 | ebus_v1_bus_identification_evidence_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/identification_evidence.go | implemented |
 | ebus_v1_bus_identification_evidence_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/identification_evidence.go | implemented |
-| ebus_v1_bus_messages_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/server.go | implemented |
 | ebus_v1_bus_messages_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
 | ebus_v1_bus_messages_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
 | ebus_v1_bus_messages_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_periodicity_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/server.go | implemented |
 | ebus_v1_bus_periodicity_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
 | ebus_v1_bus_periodicity_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
 | ebus_v1_bus_periodicity_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_protocol_specimens_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/server.go | implemented |
 | ebus_v1_bus_protocol_specimens_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
 | ebus_v1_bus_protocol_specimens_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
 | ebus_v1_bus_protocol_specimens_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_summary_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/server.go | implemented |
 | ebus_v1_bus_summary_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
 | ebus_v1_bus_summary_get | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
 | ebus_v1_bus_summary_get | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_ebus_standard_command_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_command_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
+| ebus_v1_ebus_standard_command_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
 | ebus_v1_ebus_standard_command_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_commands_list | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_commands_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
+| ebus_v1_ebus_standard_commands_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
 | ebus_v1_ebus_standard_commands_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_decode | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_decode | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
+| ebus_v1_ebus_standard_decode | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
 | ebus_v1_ebus_standard_decode | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_services_list | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_services_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
+| ebus_v1_ebus_standard_services_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
 | ebus_v1_ebus_standard_services_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_registry_devices_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_devices_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_registry_devices_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_registry_devices_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_devices_list | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_devices_list | operator_source | operator_source_disabled, operator_source_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_devices_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_registry_devices_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_registry_devices_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_methods_list | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_methods_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_registry_methods_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_registry_methods_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_planes_list | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_planes_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_registry_planes_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_registry_planes_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_rpc_invoke | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_rpc_invoke | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_rpc_invoke | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_rpc_invoke | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_runtime_status_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_runtime_status_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_runtime_status_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_runtime_status_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_adapter_info_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_adapter_info_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_adapter_info_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_boiler_status_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_boiler_status_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_boiler_status_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_boiler_status_set_config | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_boiler_status_set_config | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_semantic_boiler_status_set_config | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_semantic_boiler_status_set_config | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_circuits_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_circuits_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_circuits_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_cylinders_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_cylinders_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_cylinders_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_dhw_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_dhw_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_dhw_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_energy_totals_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_energy_totals_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_energy_totals_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_fm5_interpretation_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_fm5_interpretation_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_fm5_interpretation_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_fm5_mode_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_fm5_mode_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_fm5_mode_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_radio_devices_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_radio_devices_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_radio_devices_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_schedules_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_schedules_set_dhw_time_program | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_set_dhw_time_program | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_set_dhw_time_program | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_schedules_set_zone_time_program | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_set_zone_time_program | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_schedules_set_zone_time_program | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_snapshot_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_snapshot_get | operator_source | operator_source_disabled, operator_source_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_snapshot_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_semantic_snapshot_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_semantic_snapshot_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_solar_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_solar_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_solar_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_system_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_system_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_semantic_system_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_semantic_system_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_system_set_config | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_system_set_config | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_system_set_config | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_zones_get | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_zones_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_zones_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_snapshot_capture | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_snapshot_capture | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_snapshot_capture | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_snapshot_capture | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_snapshot_drop | operator | operator_capture_only, operator_commands_only, operator_composed, operator_disabled, operator_eebus_only, operator_enabled, operator_promotion_only | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_snapshot_drop | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, eebus_enabled, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| ebus_v1_snapshot_drop | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
 | ebus_v1_snapshot_drop | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_vaillant_errors_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_history_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_history_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_history_list | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_errors_history_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_live_monitor_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_live_monitor_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_session_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_live_monitor_session_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_live_monitor_session_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_current_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_service_current_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_service_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_history_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_service_history_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
 | ebus_v1_vaillant_service_history_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_watch_summary_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/server.go | implemented |
 | ebus_v1_watch_summary_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
 | ebus_v1_watch_summary_get | ordinary | watch_enabled | watch summary provider present | mcp/server.go | implemented |
-| eebus_v1_features_data_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_data_get | operator | operator_commands_only | command router present; eeBUS provider absent | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_data_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_data_set | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_data_set | operator | operator_commands_only | command router present; eeBUS provider absent | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_data_set | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_get | operator | operator_commands_only | command router present; eeBUS provider absent | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_features_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_get | operator | operator_commands_only | command router present; eeBUS provider absent | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_rollback | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_rollback | operator | operator_commands_only | command router present; eeBUS provider absent | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_mutations_rollback | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1_commands.go | implemented |
-| eebus_v1_pairing_status_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_pairing_status_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_pairing_status_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_pairing_status_get | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_pairing_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_pairing_status_get | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_runtime_status_get | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_get | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_services_list | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_get | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_sessions_list | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_capture | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_snapshot_drop | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | operator_source | operator_source_enabled | operator source scope; eeBUS provider present | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/eebus_v1.go | implemented |
-| eebus_v1_topology_get | ordinary | eebus_enabled | eeBUS provider present | mcp/eebus_v1.go | implemented |
-| helianthus_runtime_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
-| helianthus_runtime_get | ordinary | runtime_disabled | runtime service absent; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_get | ordinary | runtime_enabled | runtime service present; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_list | operator | operator_composed | all composed ordinary and operator providers present | mcp/runtime_control.go | implemented |
+| helianthus_runtime_get | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
+| helianthus_runtime_get | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
-| helianthus_runtime_list | ordinary | runtime_disabled | runtime service absent; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_list | ordinary | runtime_enabled | runtime service present; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_restart | operator | operator_composed | all composed ordinary and operator providers present | mcp/runtime_control.go | implemented |
+| helianthus_runtime_list | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
+| helianthus_runtime_list | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_restart | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
-| helianthus_runtime_restart | ordinary | runtime_disabled | runtime service absent; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_restart | ordinary | runtime_enabled | runtime service present; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_start | operator | operator_composed | all composed ordinary and operator providers present | mcp/runtime_control.go | implemented |
+| helianthus_runtime_restart | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
+| helianthus_runtime_restart | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_start | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
-| helianthus_runtime_start | ordinary | runtime_disabled | runtime service absent; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_start | ordinary | runtime_enabled | runtime service present; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_stop | operator | operator_composed | all composed ordinary and operator providers present | mcp/runtime_control.go | implemented |
+| helianthus_runtime_start | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
+| helianthus_runtime_start | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_stop | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
-| helianthus_runtime_stop | ordinary | runtime_disabled | runtime service absent; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_runtime_stop | ordinary | runtime_enabled | runtime service present; eeBUS absent | mcp/runtime_control.go | implemented |
-| helianthus_v1_leaf_promotion_capture | operator | operator_composed | all composed ordinary and operator providers present | mcp/leaf_promotion_capture.go | implemented |
-| helianthus_v1_leaf_promotion_capture | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/leaf_promotion_capture.go | implemented |
-| helianthus_v1_leaf_promotion_capture | operator | operator_promotion_only | leaf promotion capture provider present; eeBUS provider absent | mcp/leaf_promotion_capture.go | implemented |
-| helianthus_v1_source_state_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/m8_source_state.go | implemented |
-| helianthus_v1_source_state_get | operator | operator_eebus_only | eeBUS provider present; command and capture providers absent | mcp/m8_source_state.go | implemented |
-| helianthus_v1_source_state_get | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/m8_source_state.go | implemented |
-| helianthus_v1_synchronized_evidence_capture | operator | operator_composed | all composed ordinary and operator providers present | mcp/synchronized_evidence.go | implemented |
-| helianthus_v1_synchronized_evidence_capture | operator | operator_enabled | eeBUS provider, command router and capture providers present | mcp/synchronized_evidence.go | implemented |
-| helianthus_v1_synchronized_evidence_capture | operator | operator_capture_only | synchronized capture provider present; eeBUS provider absent | mcp/synchronized_evidence.go | implemented |
+| helianthus_runtime_stop | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
+| helianthus_runtime_stop | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
 | modbus_v1_fronius_sunspec_status_get | ordinary | target_fronius | target/uncomposed structural provider; not a production enablement claim | mcp/fronius_sunspec_v1.go | target |
-| modbus_v1_growatt_bms_rs485_status_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/growatt_bms_rs485_v202.go | implemented |
 | modbus_v1_growatt_bms_rs485_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/growatt_bms_rs485_v202.go | implemented |
 | modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_2 | owner mask 2: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
 | modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
@@ -1193,7 +1065,6 @@ mcp-inventory:start
 | modbus_v1_huawei_sdongle_status_get | ordinary | target_huawei_instances, target_huawei_instances_coreless | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_smartlogger_v1.go | target |
 | modbus_v1_huawei_smartlogger_status_get | ordinary | target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_smartlogger_v1.go | target |
 | modbus_v1_outback_axs_status_get | ordinary | target_outback | target/uncomposed structural provider; not a production enablement claim | mcp/outback_axs_v1.go | target |
-| modbus_v1_profile_observation_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/modbus_v1.go | implemented |
 | modbus_v1_profile_observation_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
 | modbus_v1_profile_observation_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
 | modbus_v1_profile_observation_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
@@ -1201,7 +1072,6 @@ mcp-inventory:start
 | modbus_v1_profile_observation_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
 | modbus_v1_profile_observation_get | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
 | modbus_v1_profile_observation_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
-| modbus_v1_raw_read | operator | operator_composed | all composed ordinary and operator providers present | mcp/modbus_v1.go | implemented |
 | modbus_v1_raw_read | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
 | modbus_v1_raw_read | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
 | modbus_v1_raw_read | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
@@ -1210,13 +1080,11 @@ mcp-inventory:start
 | modbus_v1_raw_read | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
 | modbus_v1_raw_read | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
 | modbus_v1_tesla_fc100_summary_get | ordinary | target_tesla_summary | target/uncomposed structural provider; not a production enablement claim | mcp/tesla_fc100_summary_v1.go | target |
-| modbus_v1_tesla_gen3_evse_current_limit_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
 | modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
 | modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_4 | owner mask 4: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
 | modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
 | modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
 | modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/tesla_hsc_v1.go | implemented |
 | modbus_v1_tesla_hsc_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_hsc_v1.go | implemented |
 | modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
 | modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
@@ -1224,13 +1092,13 @@ mcp-inventory:start
 | modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
 | modbus_v1_tesla_hsc_status_get | ordinary | target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/tesla_hsc_v1.go | target |
 | modbus_v1_tesla_wcapi_get_vitals_replay_get | ordinary | target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/tesla_wcapi_get_vitals_v1.go | target |
-| semantic_v1_evse_current_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/tesla_gen3_evse_semantic.go | implemented |
+| semantic_v1_catalog_get | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 | semantic_v1_evse_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_gen3_evse_semantic.go | implemented |
 | semantic_v1_evse_current_get | ordinary | modbus_production_4 | owner mask 4: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
 | semantic_v1_evse_current_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
 | semantic_v1_evse_current_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
 | semantic_v1_evse_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
-| semantic_v1_pv_current_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/modbus_v1.go | implemented |
+| semantic_v1_lens_get | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 | semantic_v1_pv_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
 | semantic_v1_pv_current_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
 | semantic_v1_pv_current_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
@@ -1238,16 +1106,16 @@ mcp-inventory:start
 | semantic_v1_pv_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
 | semantic_v1_pv_current_get | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
 | semantic_v1_pv_current_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
-| semantic_v1_snapshot_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/semantic_snapshot.go | implemented |
+| semantic_v1_resources_list | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 | semantic_v1_snapshot_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/semantic_snapshot.go | implemented |
 | semantic_v1_snapshot_get | ordinary | semantic_disabled | shared semantic provider absent; discovery remains configured | mcp/semantic_snapshot.go | implemented |
 | semantic_v1_snapshot_get | ordinary | semantic_enabled | shared semantic provider present | mcp/semantic_snapshot.go | implemented |
-| semantic_v1_storage_growatt_current_get | operator | operator_composed | all composed ordinary and operator providers present | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_storage_growatt_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_storage_growatt_current_get | ordinary | modbus_production_2 | owner mask 2: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_storage_growatt_current_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_storage_growatt_current_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_storage_growatt_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
+| semantic_v1_traverse | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 
 mcp-inventory:end
 
@@ -1257,10 +1125,8 @@ End of the registration inventory.
 
 This contract is implemented by the gateway's GraphQL system-bounds resolver
 (`graphql/system_bounds.go`), the `set_system_config` mutation path
-(`graphql/mutations.go`), and the MCP tool `ebus_v1_semantic_system_set_config`
-handler in companion gateway [pull request #1033](https://github.com/Project-Helianthus/helianthus-gateway/pull/1033),
-which is merged after this page per the documentation gate; this page describes
-the behaviour of that change, the reviewed source artifact.
+(`graphql/mutations.go`), and the `ebus_v1_semantic_system_set_config` method
+of the eBUS driver namespace, called with `driver_method_call`.
 The contract test [`tests/test_system_config_bound_contract.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/tests/test_system_config_bound_contract.py)
 in this repository pins the documented members and examples.
 
@@ -1329,9 +1195,10 @@ entirely. GraphQL returns `null` for `dhw_bivalence_point_bound`.
 
 ### Post-M9 FM5 Contract
 
-`ebus_v1_semantic_fm5_interpretation_get` is the MCP-first post-M9
-behavioral remediation. Its availability is stated only by the checked
-registration inventory above; this section freezes its response contract. The method returns `null` until the
+`ebus_v1_semantic_fm5_interpretation_get` is no longer a tool: the verdict is a
+member of the eBUS driver namespace `ebusreg`, read with `driver_member_get`,
+and no v2 tool or legacy alias is introduced. Its availability is stated only by the checked
+registration inventory above; this section freezes the response contract. The member returns `null` until the
 first coherent structural classification; it never fabricates `GPIO_ONLY` or
 `ABSENT` during bootstrap. Once available, its target object contains exactly
 `mode`, `degraded_reason`, and `evidence_revision`. Structural `mode` is the
@@ -1342,12 +1209,10 @@ result have no reason; `GPIO_ONLY` carries only
 accompany the unchanged retained structural mode. `evidence_revision` binds
 the tuple to one acquisition result. Consumers must not infer the reason from empty
 solar/cylinder payloads. The closed mode/reason semantics are frozen in
-[`eebus-operator-admin.md`](https://github.com/Project-Helianthus/helianthus-docs-eebus/blob/main/api/eebus-operator-admin.md). It is additive within
-the single `ebus_v1_*` namespace; no v2 tool or legacy alias is introduced.
-The older `ebus_v1_semantic_fm5_mode_get` scalar retains its frozen response
-shape and is not a substitute for the degradation verdict.
+[`eebus-operator-admin.md`](https://github.com/Project-Helianthus/helianthus-docs-eebus/blob/main/api/eebus-operator-admin.md).
+The older FM5 mode scalar is not a substitute for the degradation verdict.
 
-- `ebus_v1_semantic_circuits_get` exposes explicit per-circuit ownership as `managing_device`.
+- The circuits member of the eBUS driver exposes explicit per-circuit ownership as `managing_device`.
 - `managing_device.role` is always present and is one of `REGULATOR`, `FUNCTION_MODULE`, or `UNKNOWN`.
 - `managing_device.device_id` and `managing_device.address` are populated only when the gateway has ownership evidence for the current topology.
 - `ebus_v1_semantic_system_get` exposes `config.dhw_bivalence_point_bound`
@@ -1456,7 +1321,7 @@ The architecture model and gates are documented in:
 
 ## Naming and writable boundary
 
-Only the registered underscore namespace spelling is accepted. The removed `ebus.devices` and `ebus.invoke` names have no replacement aliases. The versioned invoke capability retains its safety, permission, idempotency and replay checks. Pairing status remains registered as `eebus_v1_pairing_status_get`; the dangling-name removal count is zero.
+Only the registered underscore namespace spelling is accepted. The removed `ebus.devices` and `ebus.invoke` names have no replacement aliases. The versioned invoke capability retains its safety, permission, idempotency and replay checks. The removed `eebus_v1_*` tools have their methods in the eeBUS driver namespace `eebusreg`, called with `driver_method_call`.
 
 The circuit configuration setter accepts these selector-qualified fields under group `0x02`; existing routes, types and bounds are unchanged.
 
@@ -1473,7 +1338,7 @@ F56b is a partial control-withdrawal and width-evidence boundary: `frostProtC` a
 
 ### Accepted system, zone and boiler setter keys
 
-The system, zone and boiler setters accept exactly the keys below as their `field` argument; the MCP system and boiler setter tools accept the same keys. Each key is the canonical register name of its selector in [the B524 register names](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b524-op02-register-names.csv) or [the native B509 correspondence](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b509-register-name-correspondence.csv). Any other key, a previous spelling included, is rejected before dispatch; there is no alias and no second spelling. The previous spellings remain only in the documentary columns of the register maps. Native meaning remains governed by [the B524 register identities](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524.md) and the B509 correspondence; types and bounds are the existing ones.
+The system, zone and boiler setters accept exactly the keys below as their `field` argument; the system setter method and the MCP boiler setter tool accept the same keys. Each key is the canonical register name of its selector in [the B524 register names](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b524-op02-register-names.csv) or [the native B509 correspondence](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b509-register-name-correspondence.csv). Any other key, a previous spelling included, is rejected before dispatch; there is no alias and no second spelling. The previous spellings remain only in the documentary columns of the register maps. Native meaning remains governed by [the B524 register identities](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524.md) and the B509 correspondence; types and bounds are the existing ones.
 
 #### System setter keys
 

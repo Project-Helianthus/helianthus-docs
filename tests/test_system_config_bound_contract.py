@@ -199,8 +199,9 @@ def validate(graphql, mcp, architecture):
         '  - `ebus_v1_semantic_system_set_config`',
         '`field` and `value`, both strings',
         '`meta.contract`', '`meta.consistency`', '`meta.data_timestamp`',
-        '`meta.data_hash`', '`data.success: false`', '`data.error`',
-        'top-level `error: null`', 'MCP `isError: true`',
+        '`meta.data_hash`', '`driver_method_call`', '`data.native`',
+        '`{"success":true}`', '`data.error`',
+        'top-level `error: null`', 'MCP `isError: false`',
         'controller profile <identity> allows [min, max]',
         'controller identity unmatched (<reason>): conservative policy bound',
     ):
@@ -272,8 +273,9 @@ def test_rejects_graphql_contract_drift(old):
 @pytest.mark.parametrize("old", (
     "dhw_bivalence_point_bound", "narrowed_only", "min_c", "max_c",
     "source", "reason", "profile", "controller_profile", "unmatched_policy", "unknown_register",
-    "unqualified_bound", "invalid_bound", "MCP omits", "isError: true",
+    "unqualified_bound", "invalid_bound", "MCP omits", "isError: false",
     "ebus_v1_semantic_system_set_config",
+    "driver_method_call", "data.native",
     "v1 clients see no change", "qualified profile", "[-20, 50] applies",
     "policy window `-20..50`", "max(profile min, -20)",
     "min(profile max, 50)",

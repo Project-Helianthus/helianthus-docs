@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `api/mcp.md` lists the MCP tools the gateway registers today and names `driver_method_call` and the driver namespaces where driver members replaced removed tools.
+
+- `api/mcp.md` adds the optional driver member `failure` with `class` and
+  `cause`, present only while `observed_state` is `FAILED`. It uses the failure
+  class set and the text rules of `recovery`. `meta.contract` stays at major 1.
+  `scripts/check_runtime_control_contract.py` checks the member and its example.
+
 - The promotion pages describe the 18 heating values that are published because
   the specifications declare them, under the profile
   `DECLARED_FROM_SPECIFICATION`. A comparison with recorded data is a level
