@@ -49,8 +49,8 @@ SNAPSHOT_MEMBERS = {
 }
 REASON_MEMBERS = {"code", "retryable"}
 RETRY_MEMBERS = {"eligible", "budget_remaining", "not_before_utc"}
-# G5 driver object: eight required members plus the one optional `recovery`
-# member, allowed only while the observed state is BACKOFF.
+# G5 driver object: eight required members plus two optional members, `recovery`
+# allowed only while the observed state is BACKOFF and `failure` only while FAILED.
 OBSERVED_STATES = {"DISABLED", "STOPPED", "STARTING", "RUNNING", "DEGRADED",
                    "BACKOFF", "STOPPING", "FAILED"}
 DESIRED_STATES = {"RUNNING", "STOPPED"}
@@ -60,6 +60,10 @@ RECOVERY = "recovery"
 RECOVERY_STATES = {"BACKOFF"}
 RECOVERY_MEMBERS = {"attempt", "next_attempt_at", "last_failure_class",
                     "last_failure_cause"}
+FAILURE = "failure"
+FAILURE_STATES = {"FAILED"}
+FAILURE_MEMBERS = {"class", "cause"}
+# The class set and the cause text rules are shared by `recovery` and `failure`.
 FAILURE_CLASSES = {"DIAL_FAILED", "TIMEOUT", "TRANSPORT_CLOSED", "OTHER"}
 CAUSE_MAX_CHARS = 160
 DRIVER_ID = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*")
@@ -202,9 +206,18 @@ def recovery_object(value: object) -> bool:
     )
 
 
+def failure_object(value: object) -> bool:
+    return (
+        isinstance(value, dict) and value.keys() == FAILURE_MEMBERS
+        and isinstance(value["class"], str) and value["class"] in FAILURE_CLASSES
+        and failure_cause(value["cause"])
+    )
+
+
 def driver_object(value: object) -> bool:
-    """The closed G5 driver object; `recovery` is optional and BACKOFF-only."""
-    if not isinstance(value, dict) or not DRIVER_MEMBERS <= value.keys() <= DRIVER_MEMBERS | {RECOVERY}:
+    """The closed G5 driver object; `recovery` is BACKOFF-only, `failure` FAILED-only."""
+    if (not isinstance(value, dict)
+            or not DRIVER_MEMBERS <= value.keys() <= DRIVER_MEMBERS | {RECOVERY, FAILURE}):
         return False
     state = value["observed_state"]
     return (
@@ -218,6 +231,21 @@ def driver_object(value: object) -> bool:
         and revision(value["revision"])
         and (RECOVERY not in value
              or (state in RECOVERY_STATES and recovery_object(value[RECOVERY])))
+        and (FAILURE not in value
+             or (state in FAILURE_STATES and failure_object(value[FAILURE])))
+    )
+
+
+def get_example(value: object, expected: dict) -> bool:
+    """A closed get `data` example whose driver is `expected` at the catalog revision."""
+    if not isinstance(value, dict) or value.keys() != {"catalog_revision", "driver"}:
+        return False
+    catalog, driver = value["catalog_revision"], value["driver"]
+    return (
+        revision(catalog) and catalog != "0"
+        and driver == {**expected, "revision": catalog}
+        and type(driver["enabled"]) is bool and type(driver["safety_quarantined"]) is bool
+        and driver_object(driver)
     )
 
 
@@ -236,7 +264,7 @@ EXACT_EXAMPLE_COUNTS = {
     ("architecture/runtime-control-reset-durability.md", "## Required ordering and failure outcomes"): 0,
     (MCP, "### Ordinary discovery and dispatch"): 0,
     (MCP, "### Closed inputs and exact service delegation"): 0,
-    (MCP, "### Read and mutation data"): 3,
+    (MCP, "### Read and mutation data"): 4,
     (MCP, UNAVAILABLE_SECTION): 2,
     (API, "## Status And Authority"): 0,
     (MANAGER, "## Status And Scope"): 0,
@@ -347,7 +375,7 @@ def validate(documents: dict[str, str]) -> list[str]:
     # regardless of info string, so unexpected rendered examples cannot hide.
     examples = example_sections.get((MCP, "### Read and mutation data"), [])
     try:
-        listing, single, decision = [
+        listing, single, failed, decision = [
             json.loads(s, object_pairs_hook=closed_object) for s in examples]
         assert isinstance(listing, dict) and listing.keys() == {"catalog_revision", "drivers"}
         assert revision(listing["catalog_revision"]) and listing["catalog_revision"] != "0"
@@ -366,18 +394,21 @@ def validate(documents: dict[str, str]) -> list[str]:
         }
         assert type(driver["enabled"]) is bool and type(driver["safety_quarantined"]) is bool
         assert driver_object(driver)
-        # The running driver carries no recovery member at all.
-        assert isinstance(single, dict) and single.keys() == {"catalog_revision", "driver"}
-        assert revision(single["catalog_revision"]) and single["catalog_revision"] != "0"
-        assert single["driver"] == {
+        # The running driver carries neither optional member; the failed one
+        # carries `failure` and no recovery member.
+        assert get_example(single, {
             "driver_id": "ebus.primary", "enabled": True,
             "desired_state": "RUNNING", "desired_revision": "7",
             "observed_state": "RUNNING", "reason": "NONE",
-            "safety_quarantined": False, "revision": single["catalog_revision"],
-        }
-        assert type(single["driver"]["enabled"]) is bool
-        assert type(single["driver"]["safety_quarantined"]) is bool
-        assert driver_object(single["driver"])
+            "safety_quarantined": False,
+        })
+        assert get_example(failed, {
+            "driver_id": "ebus.primary", "enabled": True,
+            "desired_state": "RUNNING", "desired_revision": "7",
+            "observed_state": "FAILED", "reason": "PROVIDER_UNAVAILABLE",
+            "safety_quarantined": False,
+            "failure": {"class": "DIAL_FAILED", "cause": "dial: connection refused"},
+        })
         assert isinstance(decision, dict) and decision.keys() == {"desired_state", "desired_revision"}
         assert decision["desired_state"] in {"RUNNING", "STOPPED"}
         assert revision(decision["desired_revision"]) and decision["desired_revision"] != "0"

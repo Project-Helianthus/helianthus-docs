@@ -119,7 +119,7 @@ construct a provider, open an endpoint, reconcile or poll in place of the servic
 List `data` has exactly `catalog_revision` and `drivers`. Get `data` has exactly
 `catalog_revision` and `driver`. Each driver object projects the landed cached
 `DriverStatus` with exactly these fields; every member except the optional
-`recovery` is always present:
+`recovery` and `failure` is always present:
 
 | Wire field | Internal field / meaning |
 |---|---|
@@ -132,8 +132,10 @@ List `data` has exactly `catalog_revision` and `drivers`. Get `data` has exactly
 | `safety_quarantined` | `SafetyQuarantined`, unproven native close |
 | `revision` | `Revision`, catalog/view revision string |
 | `recovery` | Optional recovery schedule, present only while `observed_state` is `BACKOFF`; defined below |
+| `failure` | Optional cause of a failed driver, present only while `observed_state` is `FAILED`; defined below |
 
-The driver object stays closed except for that one optional member. `recovery`
+The driver object stays closed except for two optional members, `recovery` and
+`failure`. `recovery`
 is present only while `observed_state` is `BACKOFF`. In `DISABLED`, `STOPPED`,
 `STARTING`, `RUNNING`, `DEGRADED`, `STOPPING` and `FAILED` it is absent: never
 `null`, never an empty object. `RETRY_SCHEDULED` is a `reason` value that
@@ -180,11 +182,36 @@ pre-1.0 rule above governs: this change is recorded by this documentation, the
 updated examples and the pull request, and `meta.contract` stays `major: 1`,
 `minor: 0`.
 
-The examples below show one `BACKOFF` driver with `recovery` and one `RUNNING`
-driver without it. The committed checker rejects `recovery` in every other
-observed state, any other driver member, and a `recovery` object with a missing,
-extra, out-of-range or malformed member. Gateway output goldens must cover the
-same cases.
+`failure` reports why a driver is in `FAILED`, and is present only while
+`observed_state` is `FAILED`. In `DISABLED`, `STOPPED`, `STARTING`, `RUNNING`,
+`DEGRADED`, `BACKOFF` and `STOPPING` it is absent: never `null`, never an empty
+object. A driver in `FAILED` may omit it: a gateway that has no detail leaves it
+out. Reads still perform no endpoint I/O: the member reports cached detail.
+
+When present, `failure` is a closed object with exactly two members, both
+required. `class` is a string from the closed `last_failure_class` set above,
+with the meanings in its table. `cause` is a string of display text under every
+rule stated above for `last_failure_cause`: its length, its character range and
+the removal of every address by the gateway. Consumers display `cause` and do not
+parse it; the machine-readable member is `class`. Accepted-mutation data and
+`REVISION_CONFLICT` data never carry `failure`; the member adds no tool,
+argument, error code or GraphQL field.
+
+The `OTHER` row above is worded for a retryable failure. Whether `OTHER` also
+names a `FAILED` cause that is not retryable is **Unknown**.
+
+`failure` follows the compatibility rule of `recovery`: it is an additive,
+optional member, and `meta.contract` stays `major: 1`, `minor: 0`. Its addition
+changes only responses for drivers in `FAILED`. A consumer that rejects unknown
+driver members must accept `failure` before it reads from a gateway that
+publishes it.
+
+The examples below show one `BACKOFF` driver with `recovery`, one `RUNNING`
+driver with neither optional member and one `FAILED` driver with `failure`. The
+committed checker rejects `recovery` in every state but `BACKOFF`, `failure` in
+every state but `FAILED`, any other driver member, and a `recovery` or `failure`
+object with a missing, extra, out-of-range or malformed member. Gateway output
+goldens must cover the same cases.
 
 List includes every registered driver, sorted bytewise by `driver_id`, with
 `drivers: []` for an empty catalog. Entries and `catalog_revision` come from
@@ -313,6 +340,28 @@ observation):
     "reason": "NONE",
     "safety_quarantined": false,
     "revision": "30"
+  }
+}
+```
+
+Synthetic get `data` example for a driver in `FAILED` (not a live observation):
+
+```json
+{
+  "catalog_revision": "31",
+  "driver": {
+    "driver_id": "ebus.primary",
+    "enabled": true,
+    "desired_state": "RUNNING",
+    "desired_revision": "7",
+    "observed_state": "FAILED",
+    "reason": "PROVIDER_UNAVAILABLE",
+    "safety_quarantined": false,
+    "revision": "31",
+    "failure": {
+      "class": "DIAL_FAILED",
+      "cause": "dial: connection refused"
+    }
   }
 }
 ```
