@@ -30,116 +30,83 @@ later M9 consumer work.
 
 M8.5 is not a family, device, or runtime approval. A result may validly contain
 zero promoted leaves. That result is deterministic, successful validation, and
-blocks all M9 consumer work until at least one separately proven leaf is
-locked.
+blocks all M9 consumer work until at least one leaf is promoted.
 
 V1 has two closed profiles. `SYNTHETIC_CONFORMANCE` retains the four-state
 offline fixture and cannot establish a live claim.
-`CAPTURED_RUNTIME_ZERO_PROMOTION` consumes the validated private M7 inputs,
-their generated public status, the public source-terminal artifacts, and one
-captured-runtime M8 evidence/report pair. It assesses every actual M7 fact but
-creates no dossier and promotes no leaf. There is one unreleased V1: no V2,
-legacy alias, or compatibility namespace exists.
+`DECLARED_FROM_SPECIFICATION` publishes the 18 heating values that the
+specifications declare: it counts 18 promoted leaves, among them the
+eeBUS-native ones. There is one unreleased V1: no V2, legacy alias, or
+compatibility namespace exists.
 
-Issue `#403` adds the companion `CAPTURED_RUNTIME_MULTI_LEAF_V1` profile in
-[`captured-multi-leaf-promotion-v1.md`](./captured-multi-leaf-promotion-v1.md).
-It leaves both profiles and every canonical artifact described on this page
-unchanged. The companion contract can promote a strict subset only after two
-restart-separated captured windows pass; it is still part of the single
-unreleased V1 surface.
+The companion campaign profile `CAPTURED_RUNTIME_MULTI_LEAF_V1` in
+[`captured-multi-leaf-promotion-v1.md`](./captured-multi-leaf-promotion-v1.md)
+records the comparison with captured data as a verification level beside each
+value: `VERIFIED_BY_CAPTURE`, `CAPTURE_MISMATCH`, or `NOT_RUN`. The level does
+not condition publication. A mismatch stays visible and removes no published
+value, and the four retired candidates keep their result.
 
 ## Canonical Machine Contract
 
-The canonical files are:
+The files in use are in `helianthus-docs-semantic`:
 
-- `schemas/leaf-promotion-dossier-v1.schema.json`;
-- `schemas/leaf-promotion-captured-assessment-v1.schema.json`;
-- `schemas/leaf-promotion-lock-result-v1.schema.json`;
-- `schemas/leaf-promotion-registry-v1.json`;
-- `scripts/validate_leaf_promotion_dossier.py`; and
-- `fixtures/leaf-promotion-dossier/v1` positive and negative vectors.
+- [lock registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-registry-v1.json);
+- [dossier schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-dossier-v1.schema.json);
+- [private assessment schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-captured-assessment-v1.schema.json);
+- [lock result schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-lock-result-v1.schema.json);
+- [type names](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/types.go),
+  [builder](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/build.go), and [verifier](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/validation.go);
+- positive fixtures: the
+  [declared profile](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/captured-runtime-zero-profile.json),
+  the [synthetic dossier](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/dossier.json), and
+  the [synthetic result](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/result.json); and
+- [capture registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/contracts/leaf-promotion-captured-multi-leaf-registry-v1.json),
+  which declares the leaves.
+
+The file name `captured-runtime-zero-profile.json` is older than its content.
+It describes the profile `DECLARED_FROM_SPECIFICATION` with `total=18`,
+`promoted=18`, `withheld=0`, `persisted_live_result=false`, and
+`m9_consumer_gate=READY_FOR_M9`.
 
 Unknown fields, duplicate JSON keys, malformed UTF-8, non-integer JSON
 numbers, negative zero, and integers outside the portable JSON safe-integer
 range are rejected. All object shapes and enum sets are closed. Optional
 meaning uses explicit JSON `null`; omission is not another state.
 
-The command contract is:
+The lock is the Go package `promotionlock`: `Build` derives the canonical
+result of one profile, and `Verify` checks a result against the same inputs.
+It reads no network, wall clock, locale, host identity, or unlisted evidence.
 
-```text
-validate_leaf_promotion_dossier.py verify \
-  --dossier <dossier.json> \
-  --registry <leaf-promotion-registry-v1.json>
+## Declared From Specification
 
-validate_leaf_promotion_dossier.py replay \
-  --dossier <dossier.json> \
-  --registry <leaf-promotion-registry-v1.json>
-```
+The capture registry declares the leaves: every entry that is not retired has
+the source status `SPECIFICATION_DECLARED_PUBLISHED`. The declared result has:
 
-`verify` emits `PASS` and no stderr on success. `replay` emits one
-verifier-derived canonical JSON result with a trailing newline. It must not
-read the network, wall clock, locale, host identity, or unlisted evidence.
+- `total=18`, `promoted=18`, `withheld=0`, and `dossier_count=0`;
+- one assessment per leaf, with `decision=PROMOTED`, `terminal_state=null`, no
+  withholding reason, and a retest trigger that names the two capture windows;
+- `verdict=VALID_PROMOTION_LOCK` and `m9_consumer_gate=READY_FOR_M9`; and
+- the export tier `PUBLIC_REDACTED`, without semantic paths or protocol
+  identity.
 
-The captured command is:
+The registry gives a promoted leaf the visibility `PUBLISHED`. The builder
+still validates the M7 inputs, their public status, and the captured-runtime M8
+evidence and report. These sources bind the result and never condition a
+declared leaf. The bound public M7 projection contains 18 actual facts:
+14 `RAW_ONLY` and four `WITHHELD`. A source fact that names a declared leaf
+must carry the same fact hash.
 
-```text
-validate_leaf_promotion_dossier.py derive-captured \
-  --registry <leaf-promotion-registry-v1.json> \
-  --m7-graph <private-candidate-graph.json> \
-  --m7-replay <private-candidate-replay.json> \
-  --m7-registry <draft-candidate-fact-registry-v1.json> \
-  --m7-source-bundle <private-source-bundle.json> \
-  --m7-source-replay <private-source-replay.json> \
-  --m7-live-status <generated-public-status.json> \
-  --m7-terminal-graph <public-terminal-graph.json> \
-  --m7-terminal-replay <public-terminal-replay.json> \
-  --m7-terminal-source-bundle <public-terminal-source-bundle.json> \
-  --m7-terminal-source-replay <public-terminal-source-replay.json> \
-  --m8-evidence <captured-public-redacted-evidence.json> \
-  --m8-report <captured-public-redacted-report.json> \
-  --m8-registry <multi-runtime-coexistence-registry-v1.json> \
-  --m8-before-source-manifest <private-before-source-capture-manifest.json> \
-  --m8-after-source-manifest <private-after-source-capture-manifest.json> \
-  --m8-before-source-root <private-before-source-directory> \
-  --m8-after-source-root <private-after-source-directory>
-```
-
-The command invokes the canonical synchronized-evidence, candidate-graph,
-public-status, and M8 coexistence validators. It regenerates both M7 replay and
-M8 report and requires exact equality. A caller-authored status or report
-cannot substitute. The captured path also forwards both private source-capture
-manifests and their roots unchanged to the M8 verifier, which revalidates their
-phase, process, authorization, time-window, and payload bindings. The private
-assessment exists only in process and has
-`export_tier=PRIVATE_OPERATOR`; the generator persists only the derived
-`PUBLIC_REDACTED` result. The repository intentionally contains a profile
-fixture, not a fabricated captured live result.
-
-## Captured Runtime Zero Promotion
-
-The bound public M7 projection contains 18 actual facts: 14 `RAW_ONLY` and
-four `WITHHELD`. The verifier orders the private graph by exact semantic path
-and then candidate id and derives one assessment per fact. The public result
-preserves candidate id, fact hash, source status, terminal state, withholding
-reasons, and bounded retest data. It omits the semantic path and all protocol
-identity.
-
-Every current fact remains withheld. `RAW_ONLY` and `WITHHELD` are not positive
-comparator results. A promotion dossier is absent unless the exact leaf has all
-of the following at once:
-
-- exact B509, B524, or B555 eBUS identity;
-- exact eeBUS entity/service/feature/path;
-- a complete comparator with eligible captured samples and `MATCH`;
-- the exact captured evidence binding; and
-- passing M8 coexistence and rollback proof.
-
-Missing data is never inherited from a family, device, sibling, or another
-fact. The current derivation therefore emits `dossier_count=0`,
-`promoted=0`, `withheld=18`, `verdict=VALID_ZERO_PROMOTION`, and
-`m9_consumer_gate=BLOCKED_ZERO_PROMOTED_LEAVES`.
+The lock does not run the captured comparison, so its result carries no
+verification level. The levels are recorded by the campaign that the
+[captured multi-leaf page](./captured-multi-leaf-promotion-v1.md) describes.
+The private assessment has `export_tier=PRIVATE_OPERATOR` and is not
+persisted. A caller-authored status or report cannot substitute for the
+derived one.
 
 ## One Dossier Per Leaf
+
+The dossier form belongs to the `SYNTHETIC_CONFORMANCE` profile. The declared
+profile creates no dossier.
 
 Every leaf row carries all facts needed to decide that leaf. The exact
 canonical semantic path is a rooted path, not a family prefix, device prefix,
@@ -197,10 +164,10 @@ The comparator is immutable within one dossier hash. Every row requires:
 - observed and missing sample counts; and
 - one closed outcome.
 
-The validator rejects reversed or empty windows, missing samples above the
-declared maximum, observations below minimum samples for a positive match,
-invalid identity conversions, and incoherent rounding. Comparator changes are
-a retest trigger and produce a new dossier hash.
+The replay validator of this repository rejects reversed or empty windows,
+missing samples above the declared maximum, observations below minimum samples
+for a positive match, invalid identity conversions, and incoherent rounding.
+Comparator changes are a retest trigger and produce a new dossier hash.
 
 ## Terminal Withheld States
 
@@ -217,25 +184,26 @@ promoted semantics, stable registry projections, GraphQL, Portal, Home
 Assistant, and command routing. A terminal row cannot be relabeled as promoted
 without new evidence and a new dossier generated under its retest trigger.
 
-A promoted row has `terminal_state=null` and remains
-`LOCKED_NOT_EXPOSED` at M8.5. Promotion unlocks planning for M9; it does not
-itself expose a consumer surface.
+A promoted row has `terminal_state=null`. The visibility of a promoted dossier
+row is `Unknown`: the dossier schema lists `RAW_DEBUG_ONLY` and
+`LOCKED_NOT_EXPOSED`, while the lock registry and the result schema give
+`PUBLISHED`. No current artifact holds a promoted dossier row.
 
 ## Coexistence, Provenance, And Replay
 
 Each row binds the exact M8 report id and hash, every scenario run id, every
 protected-view hash, `no_drift=true`, and `rollback_exact=true`. A root source
 binding pins the M7 graph/replay and M8 evidence/report identifiers and
-redacted hashes. The V1 registry pins the source artifact files; verification
-derives the binding and evidence class from those files instead of trusting a
-dossier's self-description.
+redacted hashes. The V1 registry pins the source artifact files; the binding
+and evidence class come from those files, not from a dossier's
+self-description.
 
 Leaf provenance lists exact source artifact ids, the ordered redacted input
 hashes, and the normalized output hash. Raw identifiers, addresses outside the
 closed identity shape, credentials, network coordinates, and unredacted
 payloads are forbidden.
 
-The captured public result also forbids semantic paths, eBUS addresses, eeBUS
+The declared public result also forbids semantic paths, eBUS addresses, eeBUS
 entity/service/feature selectors, SKI, SHIP ID, `candidate_ref`, private-key
 material, tokens, trust-store bytes, and vendor-restricted material. Commit
 IDs, contract IDs, candidate IDs, and typed content hashes remain ordinary
@@ -277,18 +245,19 @@ write.
 
 ## Evidence Eligibility
 
-A positive promotion requires `CAPTURED_RUNTIME_EVIDENCE` collected in
-`SAME_LAN_LAB`, a passing comparator, exact coexistence proof, and all other
-per-leaf locks. The bound M8 source artifact must independently carry the same
-captured-runtime evidence class. Current off-LAN evidence and every synthetic
-fixture are ineligible for promotion; changing only dossier claims cannot make
-them eligible.
+The specification declares support; a capture records a verification level. A
+declared leaf needs no captured sample to be published. The declared profile
+still requires its bound M8 source artifacts to carry
+`CAPTURED_RUNTIME_EVIDENCE` and a `PASS` report. A synthetic graph or M8
+artifact cannot take their place, and M8 no-drift by itself is not a promotion
+claim.
 
-The canonical fixture deliberately records `SYNTHETIC_OFFLINE_FIXTURE`,
-`OFF_LAN`, `profile=SYNTHETIC_CONFORMANCE`, and
-`positive_promotion_claim=false`. It makes
-no positive promotion claim. Its four leaves close the terminal-state matrix
-and produce:
+The [synthetic result](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/result.json) with zero
+promoted leaves is an example of the format only. It says nothing about the 18
+published values. Its dossier records `SYNTHETIC_OFFLINE_FIXTURE`, `OFF_LAN`
+(off-LAN), `profile=SYNTHETIC_CONFORMANCE`, and
+`positive_promotion_claim=false`. It makes no positive promotion claim. Its
+four leaves close the terminal-state matrix and produce:
 
 ```text
 verdict=VALID_ZERO_PROMOTION
@@ -296,17 +265,14 @@ promoted=0
 m9_consumer_gate=BLOCKED_ZERO_PROMOTED_LEAVES
 ```
 
-This is a valid M8.5 result, not an error or empty-success shortcut. It blocks
-all M9 consumer work.
-
-The synthetic fixture remains non-live even if a caller changes its evidence
-class, source status, predecessor, or M9 field. The captured path rejects a
-synthetic graph or M8 artifact before assessment. M8 no-drift by itself is not
-a promotion claim.
+This is a valid M8.5 result, not an error or empty-success shortcut. Its closed
+consumer gate belongs to that synthetic result and does not block the declared
+leaves. For this profile the builder accepts exactly the canonical synthetic
+dossier and no captured input.
 
 ## Validation Precedence
 
-The first failure category is deterministic:
+The lock registry orders the failure categories:
 
 1. `json.syntax`
 2. `schema.dossier`
@@ -322,31 +288,55 @@ The first failure category is deterministic:
 12. `state.terminal`
 13. `evidence.ineligible`
 14. `hash.replay`
-15. `consumer.block`
+15. `consumer.gate`
 16. `hash.dossier`
 
-The validator exits `1`, prints exactly that category plus a newline to
-stdout, and writes no stderr. Resource use is bounded before and after parse.
+Resource use is bounded before and after parse.
 
-Captured derivation additionally preserves fail-closed ordering for wrong M7
-or M8 predecessor, source validation, generated-status mismatch,
-graph/replay mismatch, synthetic-as-live substitution, assessment ordering,
-fabricated dossier or promotion, M9 opening, public identity or secret leak,
-unknown fields, and result hash mismatch. Failures from the reused M7 or M8
-validators retain their originating category. Captured-only categories are
-`captured.input`, `captured.predecessor`, `captured.status`, `captured.coexistence`,
+For the declared profile the registry orders `json.syntax`, `limits.exceeded`,
+`registry.binding`, `captured.input`, `captured.predecessor`, the category of a
+source validator, `captured.status`, `captured.coexistence`,
 `captured.schema`, `assessment.ordering`, `assessment.derivation`,
-`promotion.forbidden`, `consumer.block`, `redaction.public`, and
-`hash.result`.
+`promotion.declared`, `consumer.gate`, `redaction.public`, `captured.result`,
+and `hash.result`.
 
 ## M9 Handoff
 
-M9 work is considered only for the exact paths listed as promoted by a valid
-lock result. It cannot infer permission from a source family, device, sibling,
+M9 work is considered only for the exact leaves a valid lock result counts as
+promoted: for the declared profile, the 18 semantic paths of the capture
+registry. It cannot infer permission from a source family, device, sibling,
 candidate bundle, M8 coexistence pass, or non-zero candidate count. A
 zero-promoted-leaves result leaves every GraphQL, Portal, Home Assistant, and
-command-routing task blocked.
+command-routing task blocked. Publishing a value grants no command authority.
 
 This amendment changes no runtime, transport, MCP, GraphQL, Portal, Home
 Assistant, command, registry, B509, B524, or B555 behavior. It only defines
 the language-neutral M8.5 assessment and public-redacted result contract.
+
+## History: the older files in this repository
+
+The files below belong to the older comparison of this repository. They carry
+the same names as current files, so they are marked here as history. Their
+hashes are part of the replay, so they are kept byte for byte.
+
+| File in this repository | Note of history | In use |
+| --- | --- | --- |
+| `schemas/leaf-promotion-registry-v1.json` | Older registry. | [Lock registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-registry-v1.json) |
+| `schemas/leaf-promotion-dossier-v1.schema.json` | Same bytes as the current copy; this one serves the replay here. | [Dossier schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-dossier-v1.schema.json) |
+| `schemas/leaf-promotion-captured-assessment-v1.schema.json` | Older assessment schema. | [Assessment schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-captured-assessment-v1.schema.json) |
+| `schemas/leaf-promotion-lock-result-v1.schema.json` | Older result schema. | [Result schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-lock-result-v1.schema.json) |
+| `fixtures/leaf-promotion-dossier/v1/positive/dossier.json` | Older synthetic dossier. | [Synthetic dossier](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/dossier.json) |
+| `fixtures/leaf-promotion-dossier/v1/positive/result.json` | Older synthetic result. | [Synthetic result](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/result.json) |
+| `fixtures/leaf-promotion-dossier/v1/positive/captured-runtime-zero-profile.json` | Older profile fixture. | [Declared profile](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/captured-runtime-zero-profile.json) |
+| `fixtures/leaf-promotion-dossier/v1/negative/` and `negative-captured/` | Vectors of the older validator. | No current counterpart. |
+| `schemas/multi-runtime-coexistence-evidence-v1.schema.json` | M8 source of the older comparison. | [Evidence schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/coexistence/contracts/multi-runtime-coexistence-evidence-v1.schema.json) |
+| `schemas/multi-runtime-coexistence-registry-v1.json` | M8 source of the older comparison. | [Coexistence registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/coexistence/contracts/multi-runtime-coexistence-registry-v1.json) |
+| `fixtures/coexistence-no-drift/v1/positive/evidence.json` | Bound by the older dossier. | [Evidence fixture](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/coexistence/testdata/canonical/positive/evidence.json) |
+| `fixtures/coexistence-no-drift/v1/positive/report.json` | Bound by the older dossier. | [Report fixture](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/coexistence/testdata/canonical/positive/report.json) |
+| `fixtures/synchronized-evidence/v1/negative/bundle-hash-mismatch.json` | Older vector. | [Vector](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/syncevidence/testdata/canonical/negative/bundle-hash-mismatch.json) |
+
+The replay is run by
+[`validate_leaf_promotion_dossier.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/scripts/validate_leaf_promotion_dossier.py)
+against the files in this repository. Its failure categories, its
+`verify`, `replay`, and `derive-captured` commands, and its results describe
+those files only.

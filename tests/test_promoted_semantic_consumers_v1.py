@@ -7,6 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/platform/manifests/promoted-semantic-consumers-v1.json"
+PAGE = ROOT / "docs/platform/promoted-semantic-consumers-v1.md"
 REGISTRY = ROOT / "docs/platform/schemas/leaf-promotion-captured-multi-leaf-registry-v1.json"
 
 ACCEPTED_BASES = ("operator_declaration", "shared_native_anchor_key")
@@ -164,6 +165,22 @@ def test_m9_manifest_matches_exact_locked_leaf_catalog() -> None:
             else "CROSS_PROTOCOL_EQUIVALENCE"
         )
         assert leaf["producer_class"] == expected_class
+
+
+def test_m9_page_states_the_specification_declared_publication() -> None:
+    page = " ".join(PAGE.read_text(encoding="utf-8").split())
+    for phrase in (
+        "DECLARED_FROM_SPECIFICATION",
+        "18 promoted leaves",
+        "SPECIFICATION_DECLARED_PUBLISHED",
+        "`PUBLISHED`",
+        "VERIFIED_BY_CAPTURE",
+        "CAPTURE_MISMATCH",
+        "NOT_RUN",
+        "A mismatch stays visible and removes no published value",
+        "The four retired candidates keep their result",
+    ):
+        assert phrase in page
 
 
 def test_m9_manifest_public_surface_is_semantic_only() -> None:

@@ -861,6 +861,14 @@ def test_inventory_and_normative_boundaries() -> None:
     page = " ".join(PAGE.read_text(encoding="utf-8").split())
     for phrase in (
         "CAPTURED_RUNTIME_MULTI_LEAF_V1",
+        "DECLARED_FROM_SPECIFICATION",
+        "SPECIFICATION_DECLARED_PUBLISHED",
+        "`PUBLISHED`",
+        "VERIFIED_BY_CAPTURE",
+        "CAPTURE_MISMATCH",
+        "NOT_RUN",
+        "A mismatch stays visible and removes no published value",
+        "four retired candidates keep their result",
         "22 provenance records",
         "18 real semantic leaves",
         "11 cross-protocol equivalence leaves",

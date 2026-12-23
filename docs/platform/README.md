@@ -85,18 +85,21 @@ Current platform contracts:
   MSP-08 closed EEBUS-G18 coexistence, protected-view no-drift, and rollback
   contract
 - [`leaf-promotion-dossier-lock-v1.md`](./leaf-promotion-dossier-lock-v1.md) -
-  MSP-085 M8.5 per-leaf dossier lock
+  MSP-085 M8.5 per-leaf dossier lock and the `DECLARED_FROM_SPECIFICATION`
+  profile of the 18 published heating values
 - [`captured-multi-leaf-promotion-v1.md`](./captured-multi-leaf-promotion-v1.md) -
-  additive unreleased-V1 profile for restart-separated, per-candidate live
-  promotion evidence and deterministic public-redacted results
+  additive unreleased-V1 profile that records the restart-separated comparison
+  with captured data as a verification level beside each published value
 - [`promoted-semantic-consumers-v1.md`](./promoted-semantic-consumers-v1.md) -
   M9 GraphQL, Portal, Home Assistant, and add-on projection contract for the
   exact eighteen locked semantic leaves
 - [`live/msp-085-0.6.38/`](./live/msp-085-0.6.38/) - final source-bound live
-  M8/M8.5 public-redacted intermediate outputs: `8` promoted and `10` withheld
+  M8/M8.5 public-redacted intermediate outputs: `8` promoted and `10` withheld;
+  history of the older comparison, not the publication in use
 - [`live/msp-085-0.6.40/`](./live/msp-085-0.6.40/) - final source-bound live
   M8/M8.5 public-redacted outputs: all `18` real leaves promoted, `0` withheld,
-  and all promoted leaves still `LOCKED_NOT_EXPOSED` before M9
+  and all promoted leaves still `LOCKED_NOT_EXPOSED` before M9; history of the
+  older comparison, not the publication in use
 - [`live/fronius-m4-04-0.6.46/`](https://github.com/Project-Helianthus/helianthus-docs-ebus/tree/977614c944cd685bef75b5b12148e1110ed7653a/docs/platform/live/fronius-m4-04-0.6.46) - sanitized
   FMV3-M4-04 Fronius/SunSpec qualification evidence: registry-internal `GO`,
   terminal `STOP_ENVIRONMENTAL`, completed rollback, and M5 still blocked

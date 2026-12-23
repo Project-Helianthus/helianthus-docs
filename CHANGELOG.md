@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The promotion pages describe the 18 heating values that are published because
+  the specifications declare them, under the profile
+  `DECLARED_FROM_SPECIFICATION`. A comparison with recorded data is a level
+  noted beside each value, and a mismatch removes no published value. The pages
+  link the files in use in `helianthus-docs-semantic` and mark the older
+  schemas, fixtures and campaign files of this repository as history without
+  changing their bytes.
+
 - `helianthus-docs` holds the protocol-neutral design pages, schemas, fixtures,
   checkers and tests of the documentation split, with this repository's own
   documentation CI and the organization GitHub Pages site under its project

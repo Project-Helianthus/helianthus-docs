@@ -2,6 +2,34 @@
 
 Status: unreleased V1 contract for MSP-09A through MSP-09D.
 
+## What is published
+
+The 18 heating values of this contract are published because the
+specifications declare them. The dossier lock counts them under the profile
+`DECLARED_FROM_SPECIFICATION`: 18 promoted leaves, among them the seven
+eeBUS-native leaves that have no eBUS producer. Each leaf has the source status
+`SPECIFICATION_DECLARED_PUBLISHED` and the visibility `PUBLISHED`.
+
+A comparison with recorded data is a level noted beside each value:
+`VERIFIED_BY_CAPTURE`, `CAPTURE_MISMATCH`, or `NOT_RUN`. The level does not
+decide publication. A mismatch stays visible and removes no published value.
+The four retired candidates keep their result: they stay `WITHHELD` and are
+not among the 18.
+
+The states, levels, and leaves are defined by the
+[capture registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/contracts/leaf-promotion-captured-multi-leaf-registry-v1.json),
+the
+[lock registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-registry-v1.json),
+the
+[lock result schema](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/contracts/leaf-promotion-lock-result-v1.schema.json),
+and the
+[declared profile fixture](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotionlock/testdata/canonical/positive/captured-runtime-zero-profile.json)
+in `helianthus-docs-semantic`. The older schemas, fixtures, and campaign files
+of this repository are history; they are listed on the
+[dossier page](./leaf-promotion-dossier-lock-v1.md#history-the-older-files-in-this-repository)
+and on the
+[captured multi-leaf page](./captured-multi-leaf-promotion-v1.md#history-the-older-comparison-in-this-repository).
+
 ## Historic target projection and the current owning route
 
 The exact historic target projection is a read surface. It is not the current
@@ -16,9 +44,10 @@ policy stay the historical verification of that read surface.
 
 ## Scope
 
-This contract exposes the eighteen semantic leaves locked by the final
-MSP-085 live campaign. It does not reopen promotion, evaluate new candidates,
-or make raw SHIP/SPINE data public. The canonical leaf inventory is
+This contract exposes the eighteen semantic leaves that the specifications
+declare, the same paths that the final MSP-085 live campaign compared. It does
+not reopen promotion, evaluate new candidates, or make raw SHIP/SPINE data
+public. The canonical leaf inventory is
 [`manifests/promoted-semantic-consumers-v1.json`](./manifests/promoted-semantic-consumers-v1.json).
 
 Consumer rollout remains ordered:
@@ -200,7 +229,8 @@ before the config entry reloads for re-parenting.
 M9 is complete only when:
 
 - schema and value snapshots cover all eighteen paths;
-- no retired, candidate, conflicted, withheld, or unlisted path is exposed;
+- no retired, candidate, withheld, or unlisted path is exposed;
+- a recorded `CAPTURE_MISMATCH` stays visible and removes no published value;
 - eeBUS disconnect removes only values of eeBUS candidates;
 - pre-M9 eBUS GraphQL, Portal, and Home Assistant snapshots remain unchanged
   where eBUS already supplied a value;
