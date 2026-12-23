@@ -5,8 +5,42 @@ Canonical source: this page.
 Initial issue: `Project-Helianthus/helianthus-docs-ebus#403`
 (`MSP-085-LIVE-R2`). This is an additive profile of the unreleased Leaf
 Promotion Dossier V1. It does not create a V2, alias, compatibility namespace,
-consumer API, or semantic source-precedence policy. The existing
-`CAPTURED_RUNTIME_ZERO_PROMOTION` inputs and outputs remain unchanged.
+consumer API, or semantic source-precedence policy.
+
+## What is published
+
+The 18 heating values of this profile are published because the specifications
+declare them. A comparison with recorded data does not decide publication: it
+is a level noted beside each value. The files in use are in
+`helianthus-docs-semantic` and are linked under
+[Machine Contract](#machine-contract).
+
+The dossier lock reports these leaves under the profile
+`DECLARED_FROM_SPECIFICATION`: `total=18`, `promoted=18`, `withheld=0`. The 18
+include the seven eeBUS-native leaves:
+
+- `/dhw/operation_mode_changeable`;
+- `/zones/zone_1/operation_mode_changeable`;
+- `/zones/zone_2/operation_mode_changeable`;
+- `/system/gateway_brand`;
+- `/system/gateway_vendor`;
+- `/zones/zone_1/name`; and
+- `/zones/zone_2/name`.
+
+Every declared leaf has the source status `SPECIFICATION_DECLARED_PUBLISHED`,
+the decision `PROMOTED` and, in the campaign record, the visibility
+`PUBLISHED`. The campaign record notes one verification level beside each
+candidate:
+
+| Level | Meaning for a declared leaf |
+| --- | --- |
+| `VERIFIED_BY_CAPTURE` | Both windows are `MATCH`, or both are `NATIVE_VALID` for an eeBUS-native leaf. |
+| `CAPTURE_MISMATCH` | The recorded finding is `MISMATCH`, `CONFLICT`, or `NATIVE_DRIFT`. |
+| `NOT_RUN` | No comparison completed on admissible samples. A retired candidate is never compared and also carries this level. |
+
+A mismatch stays visible and removes no published value: the finding and both
+window assessments stay in the record, and the leaf stays `PUBLISHED`. The
+four retired candidates keep their result.
 
 ## Current source admission and historical verification
 
@@ -72,11 +106,18 @@ M8.5 result at `docs/platform/live/msp-085-0.6.38/m8.5-result.json`. They remain
 `RETIRED_TERMINAL_NOT_A_LEAF`, retain their historical `CLOUD_ONLY` or
 `NOT_TESTED` outcomes, and never enter the real-leaf promotion denominator.
 
-The canonical registry is also an exact byte contract. Its raw SHA-256 is
-`00ceefc05439e9aec5830b640661cdc6be2b503f9365eed437e3dbffdf6d0678`, exposed
-as `registry_sha256=sha256:00ceefc05439e9aec5830b640661cdc6be2b503f9365eed437e3dbffdf6d0678`.
-`--registry` may name a byte-identical copy; it cannot substitute tolerances,
-selectors, mappings, or an eeBUS source profile.
+In the registry in use, each of the four is `WITHHELD`, has one fixed terminal
+state (`CLOUD_ONLY` for `m7-candidate-0001`, `NOT_TESTED` for
+`m7-candidate-0002` to `m7-candidate-0004`), and has no semantic path. In the
+campaign record it stays `WITHHELD` and `RAW_DEBUG_ONLY`, with the level
+`NOT_RUN` and no assessment.
+
+The canonical registry is also an exact byte contract. The
+[registry in use](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/contracts/leaf-promotion-captured-multi-leaf-registry-v1.json)
+is pinned by `RegistrySHA256` in the
+[type definitions](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/types.go); a byte change is
+rejected, so a caller cannot substitute tolerances, selectors, mappings, or an
+eeBUS source profile.
 
 ## Candidate Classes
 
@@ -92,30 +133,41 @@ cross-protocol set is `0005`, `0006`, `0007`, `0009`, `0010`, `0011`, `0012`,
 The immutable M7 predecessor graph and public status contain exactly records
 `0001`-`0018`, the catalog that existed when M7 closed. Records `0019`-`0022`
 are the four eeBUS-native metadata leaves introduced by this M8.5 contract and
-are therefore bound by the M8.5 registry, source profile, and two live windows,
-not retroactively inserted into M7 evidence. The live verifier rejects any
-other omission or addition in the M7 predecessor set.
+are therefore bound by the M8.5 registry and source profile, not retroactively
+inserted into M7 evidence.
 
-Every candidate ends in exactly one of these states:
+Every candidate has one of two decisions:
 
-- `PROMOTED` with `terminal_state=null` and
-  `visibility=LOCKED_NOT_EXPOSED`;
-- `WITHHELD` with one explicit terminal state: `CLOUD_ONLY`, `NOT_TESTED`,
-  `MISSING`, `NOT_COMPARABLE`, `IDENTITY_MISMATCH`, `GENERATION_CHANGED`,
-  `INVALID`, `STALE`, `CONFLICT`, `MISMATCH`, or `NATIVE_DRIFT`.
+- a declared leaf is `PROMOTED` and `PUBLISHED`; `terminal_state` is null when
+  its level is `VERIFIED_BY_CAPTURE`, and otherwise holds the recorded finding:
+  `MISSING`, `IDENTITY_MISMATCH`, `GENERATION_CHANGED`, `INVALID`, `STALE`,
+  `CONFLICT`, `MISMATCH`, or `NATIVE_DRIFT`;
+- a retired candidate is `WITHHELD` with its fixed terminal state.
 
-A strict subset may be promoted. A withheld sibling does not invalidate an
-otherwise complete dossier, and a promoted sibling supplies no inherited
-identity, comparator, or evidence.
+A sibling supplies no inherited identity, comparator, or evidence.
 
 Every `CROSS_PROTOCOL_EQUIVALENCE` candidate has exactly two assessments in
 window order. Two
-`MATCH` outcomes derive `PROMOTED`; otherwise `WITHHELD` and its terminal state
-are derived from the first non-`MATCH` outcome in `PRE_RESTART`, then
-`POST_RESTART`, order. A campaign or public result cannot assert a different
-terminal state. The four catalog-terminal rows retain their exact catalog state
-without assessments. Native capability and metadata rows have no eBUS identity
-but do have exactly two eeBUS-only assessments.
+`MATCH` outcomes record `VERIFIED_BY_CAPTURE`; otherwise the finding is the
+first non-`MATCH` outcome in `PRE_RESTART`, then `POST_RESTART`, order, and it
+alone decides between `CAPTURE_MISMATCH` and `NOT_RUN`. A campaign cannot
+assert a different result for the same samples. The four catalog-terminal rows
+retain their exact catalog state without assessments. Native capability and
+metadata rows have no eBUS identity but do have exactly two eeBUS-only
+assessments.
+
+In two cases the contract files disagree, and which level the contract means is
+`Unknown` here. The type definitions describe `CAPTURE_MISMATCH` as a
+difference between compared admissible values, and `NOT_RUN` as no completed
+comparison. The assembler instead records:
+
+- `NOT_RUN` when the first finding is not a difference (for example `STALE`)
+  and the second window is a `MISMATCH`; the second assessment keeps that
+  outcome; and
+- `CAPTURE_MISMATCH` for a `NATIVE_DRIFT` that comes from a missing or
+  inadmissible native sample.
+
+The leaf stays `PUBLISHED` in both cases.
 
 Each cross-protocol assessment records the observed eBUS selector hash and eeBUS
 identity hash independently of the candidate's expected identities. A missing
@@ -140,11 +192,12 @@ capture generation, runtime epoch, connection generation, and age. Capability
 values require the exact boolean SPINE raw mapping. Metadata values require a
 non-empty `STRING` typed raw and normalized value. PRE and POST normalized
 values must be byte-for-object equal. The outcomes are `NATIVE_VALID` and
-`NATIVE_DRIFT`; promotion requires exactly two `NATIVE_VALID` outcomes and
-exact PRE/POST stability. Any missing, invalid, stale, identity-mismatched,
-generation-mismatched, mistyped, or changed native sample terminates the leaf
-as `NATIVE_DRIFT`. This establishes restart stability, not eBUS equivalence or
-universal immutability across operating states.
+`NATIVE_DRIFT`; `VERIFIED_BY_CAPTURE` requires exactly two `NATIVE_VALID`
+outcomes and exact PRE/POST stability. Any missing, invalid, stale,
+identity-mismatched, generation-mismatched, mistyped, or changed native sample
+records `NATIVE_DRIFT` and the level `CAPTURE_MISMATCH`; the leaf stays
+published. Two valid windows establish restart stability, not eBUS equivalence
+or universal immutability across operating states.
 
 ## Comparator Rules
 
@@ -194,56 +247,69 @@ The campaign has exactly two ordered windows, `PRE_RESTART` and
 `POST_RESTART`, separated by a completed Home Assistant add-on restart. Their
 process-instance hashes must differ. The persistent local eeBUS identity hash,
 trust-state hash, admitted eBUS source, and exact candidate identity bindings
-must remain stable. Each real leaf has one assessment in both windows. Each
-promoted cross-protocol leaf must pass in both windows with two valid samples,
-identical source identities, bounded skew and age, and no generation change
-within a window. Each promoted native leaf must pass the corresponding exact
-identity, type, age, generation, and PRE/POST normalized-value stability checks
-with no eBUS sample.
-
-The campaign also binds the exact bytes and protocol ids/hashes of the M7
-graph/status/replay and the complete M8 coexistence evidence/report,
-`no_drift=true`, `rollback_exact=true`, and deterministic replay. M8 and M8.5
-are separate capture campaigns: their process-instance ids are expected to
-differ. They must nevertheless bind the same exact gateway source commit,
-binary digest and byte length, and the same persistent trust and peer
-identities. The PRIVATE_OPERATOR M8.5 digest binds to M8's public-redacted
-identity through its exact first twelve lowercase hexadecimal characters. The
-private verifier also requires the full 256-bit M8 trust-state and peer-binding
-hashes and compares them byte-for-byte with both M8.5 windows; the truncated
-public ids are correlation labels only. The M8 transition still validates its
-own domain-separated trust and peer hashes.
-M8 must cover all eleven frozen protected views and all four
-captured-runtime states with `REPRODUCIBLE_BUILD`. The private verifier creates
-a fresh local clone, checks out the exact gateway source commit detached, and
-rebuilds it with the declared Go toolchain, target,
-`CGO_ENABLED=0`, `-trimpath`, and VCS stamping, then requires byte equality with
-the deployed binary. A synthetic fixture, relabeled arbitrary binary, or a
-narrower coexistence archive cannot substitute for that proof. Untracked or
-ignored files in the operator's supplied checkout cannot enter this build. A
-filesystem-backed Go module replacement is rejected; versioned module
-replacements remain admissible under the committed module graph. The rebuild
-also rejects tracked symlinks and gitlinks, so a tracked source path cannot
-escape the materialized checkout. Git checkout ignores global and system
-configuration, rejects active content filters, and verifies every materialized
-regular file against its committed blob without filters. Go build disables
-persisted `GOENV` configuration and fixes the baseline architecture tuning for
-the declared target (`GO386=sse2`, `GOAMD64=v1`, `GOARM64=v8.0`, or the
-declared `GOARM=v6/v7`). A
-change to source identity, descriptor, unit/conversion, declared step,
-generation, validity, comparator, coexistence proof, or replay hash requires a
-new dossier.
+must remain stable. Each real leaf has one assessment in both windows. A
+cross-protocol leaf is verified only when it passes in both windows with two
+valid samples, identical source identities, bounded skew and age, and no
+generation change within a window. A native leaf is verified only when it
+passes the corresponding exact identity, type, age, generation, and PRE/POST
+normalized-value stability checks with no eBUS sample. A change to source
+identity, descriptor, unit/conversion, declared step, generation, validity, or
+comparator requires a new campaign.
 
 ## Machine Contract
 
-Canonical artifacts are:
+The files in use are in `helianthus-docs-semantic`:
 
-- `schemas/leaf-promotion-captured-multi-leaf-v1.schema.json`;
-- `schemas/leaf-promotion-captured-multi-leaf-result-v1.schema.json`;
-- `schemas/leaf-promotion-captured-multi-leaf-registry-v1.json`;
-- `scripts/validate_captured_multi_leaf_promotion.py`;
-- `scripts/generate_captured_multi_leaf_promotion_fixture.py`; and
-- `fixtures/leaf-promotion-captured-multi-leaf/v1`.
+- [capture registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/contracts/leaf-promotion-captured-multi-leaf-registry-v1.json):
+  the 22 records, the comparators, the capture limits, the visibilities and the
+  verification levels;
+- [type definitions](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/types.go): the closed shape of a
+  window checkpoint and of a campaign;
+- [evaluator](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/evaluator.go) and
+  [assembler](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/assembler.go): the window outcomes and
+  the verification level;
+- [assembly command](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/cmd/leafpromotionartifacts/main.go):
+  `leafpromotionartifacts -manifest <file> -pre <file> -post <file> -output-dir <dir>`,
+  which writes the `PRIVATE_OPERATOR` `private-campaign.json`; and
+- [campaign replay example](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/testdata/promotion/replay/leafpromotionartifacts/output/private-campaign.json):
+  22 records, 18 of them `PROMOTED` and `PUBLISHED` with levels of all three
+  kinds, and the four retired ones `WITHHELD`.
+
+The lock files are listed in
+[`leaf-promotion-dossier-lock-v1.md`](./leaf-promotion-dossier-lock-v1.md).
+The registry members `private_schema` and `public_schema` still name the two
+older paths under `docs/platform/schemas/`; `helianthus-docs-semantic` holds no
+current copy of those schemas.
+
+## History: the older comparison in this repository
+
+In this older comparison a leaf counted only after a match. It is history: the
+publication described above replaces it.
+
+The older files are:
+
+| Older file in this repository | Note of history | In use |
+| --- | --- | --- |
+| `schemas/leaf-promotion-captured-multi-leaf-registry-v1.json` | Older registry under the same file name. | [Registry](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/contracts/leaf-promotion-captured-multi-leaf-registry-v1.json) |
+| `schemas/leaf-promotion-captured-multi-leaf-v1.schema.json` | Older campaign schema; it has no verification level. | No JSON Schema; see the [type definitions](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/tools/promotion/internal/promotioncapture/types.go). |
+| `schemas/leaf-promotion-captured-multi-leaf-result-v1.schema.json` | Older public result schema. | No current counterpart. |
+| `fixtures/leaf-promotion-captured-multi-leaf/v1/positive/private-campaign.json` | Older synthetic campaign file. | [Campaign replay example](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/acceptance/testdata/promotion/replay/leafpromotionartifacts/output/private-campaign.json) |
+| `fixtures/leaf-promotion-captured-multi-leaf/v1/positive/public-result.json` | Older synthetic result file. | No current counterpart. |
+| `fixtures/leaf-promotion-captured-multi-leaf/v1/negative/` | Vectors of the older validator. | No current counterpart. |
+| [`live/msp-085-0.6.38/`](./live/msp-085-0.6.38/README.md) | Campaign files of an earlier live run. | Kept as recorded. |
+| [`live/msp-085-0.6.40/`](./live/msp-085-0.6.40/README.md) | Campaign files of the final live run. | Kept as recorded. |
+
+Their hashes are part of the replay, so they are kept byte for byte. The replay
+is run by
+[`validate_captured_multi_leaf_promotion.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/scripts/validate_captured_multi_leaf_promotion.py)
+and
+[`generate_captured_multi_leaf_promotion_fixture.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/scripts/generate_captured_multi_leaf_promotion_fixture.py).
+The raw SHA-256 of the older registry is
+`00ceefc05439e9aec5830b640661cdc6be2b503f9365eed437e3dbffdf6d0678`, exposed
+as `registry_sha256=sha256:00ceefc05439e9aec5830b640661cdc6be2b503f9365eed437e3dbffdf6d0678`.
+`--registry` may name a byte-identical copy of it. The rest of this section
+describes that older validator only; its publication dispositions are not those
+in use.
 
 The validator accepts `verify-private`, `derive-public`, and `verify-public`.
 `derive-public` is deterministic and emits canonical JSON with a trailing
@@ -257,8 +323,8 @@ exact private input bytes from which it was derived. For `LIVE_CAPTURE`,
 `verify-public` requires `--private-campaign PATH`, successfully validates that
 private campaign against the pinned registry, recomputes the byte hash, and
 requires byte-for-object equality with a fresh deterministic public derivation.
-A standalone or relabeled public object therefore cannot open M9.
-Public counts are exactly `records=22`, `total=18`, and `retired=4`;
+A standalone or relabeled public object therefore fails that verification.
+Its public counts are exactly `records=22`, `total=18`, and `retired=4`;
 `promoted` and `withheld` partition only the 18 real leaves. Candidate output
 contains ids, hashes, disposition and terminal/window outcomes, visibility,
 and dossier hashes. It contains no semantic paths, selectors, identities,
@@ -298,9 +364,9 @@ deployment source receipt is the closed JSON object
 campaign id, the full window hash, and the M7/M8/deployment bindings. It does
 not claim that a later leaf window is an M8 run. PRE has no restart event. POST
 must carry exactly one
-`HA_ADDON_RESTART_COMPLETED` event whose `completed_at` is strictly after the
-PRE window and strictly before the POST window. Omitting, splicing, or
-substituting any input prevents LIVE derivation and M9 readiness.
+restart-completed event whose `completed_at` is strictly after the PRE window
+and strictly before the POST window. Omitting, splicing, or
+substituting any input prevents LIVE derivation.
 
 These checks establish deterministic closed-bundle consistency and reject
 partial splices, provenance substitution, and build relabeling. They do not
@@ -313,9 +379,40 @@ The repository fixture is `SANITIZED_CONFORMANCE`; its closed provenance names
 the canonical generator and fixture id, while all selector values are synthetic
 and make no protocol claim. Relabeling that provenance as `LIVE_CAPTURE` fails
 closed. This is an evidence binding, not an execution authorization mechanism.
-It proves positive subset derivation
-but cannot open M9. Only a private `LIVE_CAPTURE` campaign with at
-least one promoted leaf produces `READY_FOR_M9_PLANNING`. That state authorizes
-planning for the exact locked leaves only. Every promotion emitted by this
-contract remains `LOCKED_NOT_EXPOSED`; the contract never exposes, routes, or
-publishes an M9 consumer surface.
+
+### Older restart and build proof
+
+The older validator also required the following of a live campaign.
+
+The campaign also binds the exact bytes and protocol ids/hashes of the M7
+graph/status/replay and the complete M8 coexistence evidence/report,
+`no_drift=true`, `rollback_exact=true`, and deterministic replay. M8 and M8.5
+are separate capture campaigns: their process-instance ids are expected to
+differ. They must nevertheless bind the same exact gateway source commit,
+binary digest and byte length, and the same persistent trust and peer
+identities. The PRIVATE_OPERATOR M8.5 digest binds to M8's public-redacted
+identity through its exact first twelve lowercase hexadecimal characters. The
+private verifier also requires the full 256-bit M8 trust-state and peer-binding
+hashes and compares them byte-for-byte with both M8.5 windows; the truncated
+public ids are correlation labels only. The M8 transition still validates its
+own domain-separated trust and peer hashes.
+M8 must cover all eleven frozen protected views and all four
+captured-runtime states with `REPRODUCIBLE_BUILD`. The private verifier creates
+a fresh local clone, checks out the exact gateway source commit detached, and
+rebuilds it with the declared Go toolchain, target,
+`CGO_ENABLED=0`, `-trimpath`, and VCS stamping, then requires byte equality with
+the deployed binary. A synthetic fixture, relabeled arbitrary binary, or a
+narrower coexistence archive cannot substitute for that proof. Untracked or
+ignored files in the operator's supplied checkout cannot enter this build. A
+filesystem-backed Go module replacement is rejected; versioned module
+replacements remain admissible under the committed module graph. The rebuild
+also rejects tracked symlinks and gitlinks, so a tracked source path cannot
+escape the materialized checkout. Git checkout ignores global and system
+configuration, rejects active content filters, and verifies every materialized
+regular file against its committed blob without filters. Go build disables
+persisted `GOENV` configuration and fixes the baseline architecture tuning for
+the declared target (`GO386=sse2`, `GOAMD64=v1`, `GOARM64=v8.0`, or the
+declared `GOARM=v6/v7`). A
+change to source identity, descriptor, unit/conversion, declared step,
+generation, validity, comparator, coexistence proof, or replay hash requires a
+new dossier.
