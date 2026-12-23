@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The checks of this repository no longer read the retired plans repository.
+  The public M6.25 acquisition methodology is bound to its two sources in
+  `helianthus-docs-eebus`, and the ownership manifest and its input binding are
+  read from that repository. The validator option and the combined-ref workflow
+  input for the plan source are removed; the combined-ref workflow keeps the
+  source only for a base validator that still has the option. The runtime state
+  page and the raw correlation page state their rules themselves.
+
 - `api/mcp.md` lists the MCP tools the gateway registers today and names `driver_method_call` and the driver namespaces where driver members replaced removed tools.
 
 - `api/mcp.md` adds the optional driver member `failure` with `class` and

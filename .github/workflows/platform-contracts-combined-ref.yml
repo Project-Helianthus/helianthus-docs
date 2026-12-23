@@ -19,16 +19,16 @@ on:
         description: Immutable public helianthus-docs-ebus source for the first split
         required: true
         type: string
+      docs_eebus_owner_ref:
+        description: Immutable helianthus-docs-eebus commit that holds the ownership manifest and its input binding
+        required: true
+        type: string
       docs_eebus_ref:
         description: Immutable helianthus-docs-eebus commit
         required: true
         type: string
       eebusreg_ref:
         description: Immutable helianthus-eebusreg commit
-        required: true
-        type: string
-      execution_plans_ref:
-        description: Immutable M6.25 execution-plan source commit
         required: true
         type: string
       enforce_through:
@@ -53,6 +53,10 @@ on:
         description: Immutable public helianthus-docs-ebus source for the first split
         required: true
         type: string
+      docs_eebus_owner_ref:
+        description: Immutable helianthus-docs-eebus commit that holds the ownership manifest and its input binding
+        required: true
+        type: string
       docs_eebus_ref:
         description: Immutable helianthus-docs-eebus commit
         required: true
@@ -60,11 +64,6 @@ on:
       eebusreg_ref:
         description: Immutable helianthus-eebusreg commit
         required: true
-        type: string
-      execution_plans_ref:
-        description: Immutable M6.25 execution-plan source commit
-        required: true
-        default: fb384ab57d79f0020c54d2c66416e8a7666f0ceb
         type: string
       enforce_through:
         description: Owning milestone enforced by this combined-ref run
@@ -92,9 +91,9 @@ jobs:
           DOCS_REF: ${{ inputs.docs_ref }}
           DOCS_BASE_REF: ${{ inputs.docs_base_ref }}
           DOCS_EBUS_PIN: ${{ inputs.docs_ebus_pin }}
+          DOCS_EEBUS_OWNER_REF: ${{ inputs.docs_eebus_owner_ref }}
           DOCS_EEBUS_REF: ${{ inputs.docs_eebus_ref }}
           EEBUSREG_REF: ${{ inputs.eebusreg_ref }}
-          EXECUTION_PLANS_REF: ${{ inputs.execution_plans_ref }}
           ENFORCE_THROUGH: ${{ inputs.enforce_through }}
         run: |
           repository='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
@@ -103,9 +102,9 @@ jobs:
           [[ "${DOCS_REF}" =~ ${immutable_ref} ]]
           [[ "${DOCS_BASE_REF}" =~ ${immutable_ref} ]]
           [[ "${DOCS_EBUS_PIN}" =~ ${immutable_ref} ]]
+          [[ "${DOCS_EEBUS_OWNER_REF}" =~ ${immutable_ref} ]]
           [[ "${DOCS_EEBUS_REF}" =~ ${immutable_ref} ]]
           [[ "${EEBUSREG_REF}" =~ ${immutable_ref} ]]
-          [[ "${EXECUTION_PLANS_REF}" =~ ${immutable_ref} ]]
           case "${ENFORCE_THROUGH}" in
             MSP-DOCS-PLATFORM|MSP-DOCS-E2|MSP-DOCS-CLEAN) ;;
             *) exit 1 ;;
@@ -225,9 +224,38 @@ jobs:
           fi
           printf 'changed=%s\n' "${changed}" >> "${GITHUB_OUTPUT}"
 
-      # This repository does not contain the owner manifest. Non-bootstrap
-      # runs read it from the pinned public docs-ebus checkout, which stays
-      # separate from the trusted validator checkout.
+      # This repository does not contain the owner manifest. The candidate
+      # validator reads it from the pinned public docs-eebus checkout, which
+      # stays separate from the trusted validator checkout.
+      - name: Checkout docs-eebus owner manifest
+        if: steps.platform_inputs.outputs.changed == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Project-Helianthus/helianthus-docs-eebus
+          ref: ${{ inputs.docs_eebus_owner_ref }}
+          path: checkouts/docs-eebus-owner
+          clean: true
+          persist-credentials: false
+
+      # A base validator that still has the option for the retired plan source
+      # runs below with that source and with the docs-ebus owner manifest it
+      # requires; remove with the next change of this workflow.
+      - name: Detect the base validator plan option
+        if: steps.platform_inputs.outputs.changed == 'true'
+        id: base_validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          validator="checkouts/docs-validator/scripts/validate_platform_contracts.py"
+          status=0
+          grep -qF -- '"--m625-execution-plans-root"' "${validator}" || status=$?
+          case "${status}" in
+            0) plan_option=true ;;
+            1) plan_option=false ;;
+            *) exit 1 ;;
+          esac
+          printf 'plan_option=%s\n' "${plan_option}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout pinned docs-ebus owner manifest
         if: steps.platform_inputs.outputs.changed == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -243,14 +271,17 @@ jobs:
         id: prior_manifest
         shell: bash
         env:
-          TRUSTED_BASE_REF: ${{ steps.trusted_validator.outputs.bootstrap == 'true' && steps.trusted_validator.outputs.ref || inputs.docs_ebus_pin }}
+          TRUSTED_BASE_REF: ${{ steps.trusted_validator.outputs.bootstrap == 'true' && steps.trusted_validator.outputs.ref || steps.base_validator.outputs.plan_option == 'true' && inputs.docs_ebus_pin || inputs.docs_eebus_owner_ref }}
           BOOTSTRAP: ${{ steps.trusted_validator.outputs.bootstrap }}
+          BASE_PLAN_OPTION: ${{ steps.base_validator.outputs.plan_option }}
         run: |
           set -euo pipefail
           if [[ "${BOOTSTRAP:-}" == "true" ]]; then
             base_root="${GITHUB_WORKSPACE}/checkouts/docs-validator"
-          else
+          elif [[ "${BASE_PLAN_OPTION:-}" == "true" ]]; then
             base_root="${GITHUB_WORKSPACE}/checkouts/docs-ebus-pin"
+          else
+            base_root="${GITHUB_WORKSPACE}/checkouts/docs-eebus-owner"
           fi
           manifest_path="docs/platform/manifests/eebus-doc-ownership.yaml"
           materialized_root="${RUNNER_TEMP}/helianthus-trusted-prior-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -337,12 +368,12 @@ jobs:
           clean: true
           persist-credentials: false
 
-      - name: Checkout M6.25 execution-plan source
-        if: steps.platform_inputs.outputs.changed == 'true'
+      - name: Checkout plan source for the base validator
+        if: steps.platform_inputs.outputs.changed == 'true' && steps.base_validator.outputs.plan_option == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Project-Helianthus/helianthus-execution-plans
-          ref: ${{ inputs.execution_plans_ref }}
+          ref: fb384ab57d79f0020c54d2c66416e8a7666f0ceb
           path: checkouts/m625-execution-plans
           clean: true
           persist-credentials: false
@@ -408,40 +439,21 @@ jobs:
         env:
           ENFORCE_THROUGH: ${{ inputs.enforce_through }}
           PRIOR_MANIFEST: ${{ steps.prior_manifest.outputs.path }}
-          BOOTSTRAP: ${{ steps.trusted_validator.outputs.bootstrap }}
         run: |
           test -n "${PRIOR_MANIFEST}"
-          if [[ "${BOOTSTRAP}" == "true" ]]; then
-            python3 checkouts/docs/scripts/validate_platform_combined_ref.py \
-              --docs-root checkouts/docs \
-              --docs-repository "${{ inputs.docs_repository }}" \
-              --owner-manifest-root checkouts/docs-validator \
-              --docs-eebus-root checkouts/docs-eebus \
-              --eebusreg-root checkouts/eebusreg \
-              --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
-              --docs-ref "${{ inputs.docs_ref }}" \
-              --docs-eebus-ref "${{ inputs.docs_eebus_ref }}" \
-              --eebusreg-ref "${{ inputs.eebusreg_ref }}" \
-              --prior-manifest "${PRIOR_MANIFEST}" \
-              --enforce-through "${ENFORCE_THROUGH}" \
-              --toolchain-mode exact
-          else
-            python3 checkouts/docs/scripts/validate_platform_combined_ref.py \
-              --docs-root checkouts/docs \
-              --docs-repository "${{ inputs.docs_repository }}" \
-              --owner-manifest-root checkouts/docs-ebus-pin \
-              --docs-eebus-root checkouts/docs-eebus \
-              --eebusreg-root checkouts/eebusreg \
-              --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
-              --docs-ref "${{ inputs.docs_ref }}" \
-              --docs-eebus-ref "${{ inputs.docs_eebus_ref }}" \
-              --eebusreg-ref "${{ inputs.eebusreg_ref }}" \
-              --prior-manifest "${PRIOR_MANIFEST}" \
-              --enforce-through "${ENFORCE_THROUGH}" \
-              --toolchain-mode exact
-          fi
+          python3 checkouts/docs/scripts/validate_platform_combined_ref.py \
+            --docs-root checkouts/docs \
+            --docs-repository "${{ inputs.docs_repository }}" \
+            --owner-manifest-root checkouts/docs-eebus-owner \
+            --docs-eebus-root checkouts/docs-eebus \
+            --eebusreg-root checkouts/eebusreg \
+            --m625-docs-eebus-root checkouts/m625-docs-eebus \
+            --docs-ref "${{ inputs.docs_ref }}" \
+            --docs-eebus-ref "${{ inputs.docs_eebus_ref }}" \
+            --eebusreg-ref "${{ inputs.eebusreg_ref }}" \
+            --prior-manifest "${PRIOR_MANIFEST}" \
+            --enforce-through "${ENFORCE_THROUGH}" \
+            --toolchain-mode exact
 
       - name: Validate combined refs
         if: steps.platform_inputs.outputs.changed == 'true'
@@ -450,8 +462,15 @@ jobs:
           PRIOR_MANIFEST: ${{ steps.prior_manifest.outputs.path }}
           BOOTSTRAP: ${{ steps.trusted_validator.outputs.bootstrap }}
           DOCS_EBUS_REPOSITORY: Project-Helianthus/helianthus-docs-ebus
+          BASE_PLAN_OPTION: ${{ steps.base_validator.outputs.plan_option }}
         run: |
           test -n "${PRIOR_MANIFEST}"
+          plan_args=()
+          owner_root=checkouts/docs-eebus-owner
+          if [[ "${BASE_PLAN_OPTION}" == "true" ]]; then
+            plan_args=(--m625-execution-plans-root checkouts/m625-execution-plans)
+            owner_root=checkouts/docs-ebus-pin
+          fi
           if [[ "${BOOTSTRAP}" == "true" ]]; then
             python3 checkouts/docs-validator/scripts/validate_platform_combined_ref.py \
               --docs-ebus-root checkouts/docs-validator \
@@ -459,7 +478,7 @@ jobs:
               --docs-eebus-root checkouts/docs-eebus \
               --eebusreg-root checkouts/eebusreg \
               --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
+              "${plan_args[@]}" \
               --docs-ebus-ref "${{ steps.trusted_validator.outputs.ref }}" \
               --docs-eebus-ref "${{ inputs.docs_eebus_ref }}" \
               --eebusreg-ref "${{ inputs.eebusreg_ref }}" \
@@ -470,11 +489,11 @@ jobs:
             python3 checkouts/docs-validator/scripts/validate_platform_combined_ref.py \
               --docs-root checkouts/docs \
               --docs-repository "${{ inputs.docs_repository }}" \
-              --owner-manifest-root checkouts/docs-ebus-pin \
+              --owner-manifest-root "${owner_root}" \
               --docs-eebus-root checkouts/docs-eebus \
               --eebusreg-root checkouts/eebusreg \
               --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
+              "${plan_args[@]}" \
               --docs-ref "${{ inputs.docs_ref }}" \
               --docs-eebus-ref "${{ inputs.docs_eebus_ref }}" \
               --eebusreg-ref "${{ inputs.eebusreg_ref }}" \
@@ -490,7 +509,14 @@ jobs:
           DOCS_EBUS_REPOSITORY: Project-Helianthus/helianthus-docs-ebus
           ENFORCE_THROUGH: ${{ inputs.enforce_through }}
           BOOTSTRAP: ${{ steps.trusted_validator.outputs.bootstrap }}
+          BASE_PLAN_OPTION: ${{ steps.base_validator.outputs.plan_option }}
         run: |
+          plan_args=()
+          owner_root=checkouts/docs-eebus-owner
+          if [[ "${BASE_PLAN_OPTION}" == "true" ]]; then
+            plan_args=(--m625-execution-plans-root checkouts/m625-execution-plans)
+            owner_root=checkouts/docs-ebus-pin
+          fi
           evaluated_at="$(python3 - <<'PY'
           import datetime
 
@@ -507,7 +533,7 @@ jobs:
               --docs-ebus-root checkouts/docs-validator \
               --docs-ebus-repository "${DOCS_EBUS_REPOSITORY}" \
               --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
+              "${plan_args[@]}" \
               --evaluated-at "${evaluated_at}" \
               --evaluation-source github.runner.utc_now \
               --enforce-through "${ENFORCE_THROUGH}" \
@@ -517,9 +543,9 @@ jobs:
               --mode main-expiry \
               --docs-root checkouts/docs \
               --docs-repository "${DOCS_REPOSITORY}" \
-              --owner-manifest-root checkouts/docs-ebus-pin \
+              --owner-manifest-root "${owner_root}" \
               --m625-docs-eebus-root checkouts/m625-docs-eebus \
-              --m625-execution-plans-root checkouts/m625-execution-plans \
+              "${plan_args[@]}" \
               --evaluated-at "${evaluated_at}" \
               --evaluation-source github.runner.utc_now \
               --enforce-through "${ENFORCE_THROUGH}" \

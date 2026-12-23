@@ -119,6 +119,59 @@ sys.stdout.write(match.group(1) + "\n")
 PY
 }
 
+docs_eebus_owner_ref_from_workflow() {
+  python3 - <<'PY'
+import pathlib
+import re
+import sys
+text = pathlib.Path(".github/workflows/docs-ci.yml").read_text(encoding="utf-8")
+match = re.search(r"(?m)^ +docs_eebus_owner_ref: ([0-9a-f]{40})$", text)
+if match is None:
+    sys.stderr.write(
+        "docs-ci.yml docs_eebus_owner_ref does not name an immutable public source.\n"
+    )
+    sys.exit(2)
+sys.stdout.write(match.group(1) + "\n")
+PY
+}
+
+# The M6.25 provenance checkout is a docs-eebus checkout too. When it holds the
+# pinned owner commit and no owner checkout is given, make one from it. The
+# origin is copied from that checkout, so the validator still checks it.
+checkout_docs_eebus_owner_from_m625() {
+  local source="${PLATFORM_M625_DOCS_EEBUS_ROOT:-}"
+  local dest origin
+  # The validator refuses a manifest reached through a symbolic link, and the
+  # temporary directory can lie behind one, so the printed path is physical.
+  dest="$(cd "${gate_temp_dir}" && pwd -P)/docs-eebus-owner" || return 1
+  [ -n "${source}" ] || return 1
+  git -C "${source}" cat-file -e "${docs_eebus_owner_ref}^{commit}" 2>/dev/null || return 1
+  origin="$(git -C "${source}" remote get-url origin)" || return 1
+  git clone --quiet --no-checkout "${source}" "${dest}" >&2 || return 1
+  git -C "${dest}" remote set-url origin "${origin}" || return 1
+  git -C "${dest}" checkout --quiet --detach "${docs_eebus_owner_ref}" >&2 || return 1
+  printf '%s\n' "${dest}"
+}
+
+resolve_docs_eebus_owner_root() {
+  local candidate=""
+  if [ -n "${DOCS_EEBUS_OWNER_ROOT:-}" ]; then
+    candidate="${DOCS_EEBUS_OWNER_ROOT}"
+  elif [ -d "${repo_root}/checkouts/docs-eebus-owner" ]; then
+    candidate="${repo_root}/checkouts/docs-eebus-owner"
+  elif [ -d "${repo_root}/../docs-eebus-owner" ]; then
+    candidate="${repo_root}/../docs-eebus-owner"
+  elif ! candidate="$(checkout_docs_eebus_owner_from_m625)"; then
+    echo "public docs-eebus owner checkout is not reachable." >&2
+    return 2
+  fi
+  if [ ! -d "${candidate}" ] || [ -L "${candidate}" ]; then
+    echo "public docs-eebus owner checkout is not a regular directory." >&2
+    return 2
+  fi
+  printf '%s\n' "${candidate}"
+}
+
 resolve_docs_ebus_pin_root() {
   local candidate=""
   if [ -n "${DOCS_EBUS_PIN_ROOT:-}" ]; then
@@ -362,15 +415,22 @@ docs_ebus_pin="$(docs_ebus_pin_from_readme)"
 docs_ebus_pin_root="$(resolve_docs_ebus_pin_root)"
 pin_head="$(git -C "${docs_ebus_pin_root}" rev-parse --verify HEAD)"
 if [ "${pin_head}" != "${docs_ebus_pin}" ]; then
-  echo "owner-manifest checkout revision differs from the immutable public docs-ebus source." >&2
+  echo "pinned checkout revision differs from the immutable public docs-ebus source." >&2
   exit 2
 fi
-owner_manifest="${docs_ebus_pin_root}/docs/platform/manifests/eebus-doc-ownership.yaml"
+docs_eebus_owner_ref="$(docs_eebus_owner_ref_from_workflow)"
+docs_eebus_owner_root="$(resolve_docs_eebus_owner_root)"
+owner_head="$(git -C "${docs_eebus_owner_root}" rev-parse --verify HEAD)"
+if [ "${owner_head}" != "${docs_eebus_owner_ref}" ]; then
+  echo "owner-manifest checkout revision differs from the immutable public docs-eebus source." >&2
+  exit 2
+fi
+owner_manifest="${docs_eebus_owner_root}/docs/platform/manifests/eebus-doc-ownership.yaml"
 if [ ! -f "${owner_manifest}" ] || [ -L "${owner_manifest}" ]; then
-  echo "immutable public docs-ebus source has no regular owner manifest." >&2
+  echo "immutable public docs-eebus source has no regular owner manifest." >&2
   exit 2
 fi
-export PLATFORM_OWNER_MANIFEST_ROOT="${docs_ebus_pin_root}"
+export PLATFORM_OWNER_MANIFEST_ROOT="${docs_eebus_owner_root}"
 
 echo "==> check cross-runtime platform contracts (MSP-DOCS-CLEAN)"
 if ! ci_suite_unchanged msp_docs_clean; then
@@ -602,20 +662,17 @@ if [ -n "${PLATFORM_PRIOR_MANIFEST:-}" ]; then
 else
   set -- --prior-manifest "${owner_manifest}"
 fi
-for required_var in PLATFORM_M625_DOCS_EEBUS_ROOT PLATFORM_M625_EXECUTION_PLANS_ROOT; do
-  if [ -z "${!required_var:-}" ]; then
-    echo "${required_var} is required for fail-closed M6.25 provenance validation." >&2
-    exit 2
-  fi
-done
+if [ -z "${PLATFORM_M625_DOCS_EEBUS_ROOT:-}" ]; then
+  echo "PLATFORM_M625_DOCS_EEBUS_ROOT is required for fail-closed M6.25 provenance validation." >&2
+  exit 2
+fi
 set -- "$@" \
-  --m625-docs-eebus-root "${PLATFORM_M625_DOCS_EEBUS_ROOT}" \
-  --m625-execution-plans-root "${PLATFORM_M625_EXECUTION_PLANS_ROOT}"
+  --m625-docs-eebus-root "${PLATFORM_M625_DOCS_EEBUS_ROOT}"
 python3 scripts/validate_platform_contracts.py \
   --mode repository \
   --docs-root . \
   --docs-repository "${platform_docs_repository}" \
-  --owner-manifest-root "${docs_ebus_pin_root}" \
+  --owner-manifest-root "${docs_eebus_owner_root}" \
   --enforce-through MSP-DOCS-CLEAN \
   --toolchain-mode "${platform_toolchain_mode}" \
   "$@"
@@ -648,7 +705,6 @@ if [ "${combined_ref_requested}" = true ]; then
     --docs-eebus-root "${PLATFORM_DOCS_EEBUS_ROOT}" \
     --eebusreg-root "${PLATFORM_EEBUSREG_ROOT}" \
     --m625-docs-eebus-root "${PLATFORM_M625_DOCS_EEBUS_ROOT}" \
-    --m625-execution-plans-root "${PLATFORM_M625_EXECUTION_PLANS_ROOT}" \
     --docs-ref "${PLATFORM_DOCS_REF}" \
     --docs-eebus-ref "${PLATFORM_DOCS_EEBUS_REF}" \
     --eebusreg-ref "${PLATFORM_EEBUSREG_REF}" \

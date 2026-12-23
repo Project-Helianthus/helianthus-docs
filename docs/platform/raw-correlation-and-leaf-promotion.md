@@ -2,9 +2,6 @@
 
 Canonical source: this page.
 
-Plan provenance:
-`helianthus-execution-plans/multi-runtime-semantic-platform.draft`, MSP-02C.
-
 ## Purpose
 
 This contract defines how Helianthus may compare raw eeBUS evidence with

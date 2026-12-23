@@ -149,8 +149,8 @@ def run_case(tmp_path, mode, inherited_traps=False, mutation=None):
                TMPDIR=str(caller), CALL_LOG=str(log), OWNED_PATH=str(owned_path),
                CLEANUP_CASE=mode,
                PLATFORM_M625_DOCS_EEBUS_ROOT=str(repo),
-               PLATFORM_M625_EXECUTION_PLANS_ROOT=str(repo),
-               DOCS_EBUS_PIN_ROOT=str(pin))
+               DOCS_EBUS_PIN_ROOT=str(pin),
+               DOCS_EEBUS_OWNER_ROOT=str(pin))
     # A background runner can inherit ignored INT; normalize before exec.
     launcher = ("import os, signal, sys; "
                 "signal.signal(signal.SIGINT, signal.SIG_DFL); "

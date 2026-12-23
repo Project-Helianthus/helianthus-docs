@@ -37,8 +37,8 @@ def test_current_workflow_run_steps_are_counted_bash_and_pass_shellcheck(tmp_pat
     extracted = list(lint.scripts(workflows))
     original = [path for path in workflows if path.name in (
         "docs-ci.yml", "platform-contracts-combined-ref.yml")]
-    assert len(list(lint.scripts(original))) == 21
-    assert len(extracted) == 27
+    assert len(list(lint.scripts(original))) == 22
+    assert len(extracted) == 28
     assert all(dialect == "bash" for _, dialect, _ in extracted)
     assert all("${{" not in source for _, _, source in extracted)
     assert lint.shellcheck(workflows, tmp_path) == 0
