@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The metrics validator and the naming inventory fixture take the metric names
+  of the `helianthus-docs-ebus` metrics page: 19 thermal and infrastructure
+  families drop the unit from the name and carry it in the constant label
+  `unit`. The validator refuses a unit at the end of a shared value name. No
+  alias or second series keeps a former name.
+
 - The checks of this repository no longer read the retired plans repository.
   The public M6.25 acquisition methodology is bound to its two sources in
   `helianthus-docs-eebus`, and the ownership manifest and its input binding are
