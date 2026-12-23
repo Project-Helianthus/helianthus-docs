@@ -4694,36 +4694,40 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_ac_active_power_watts",
+      "name": "helianthus_infrastructure_ac_active_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "watts"
     },
     {
-      "name": "helianthus_infrastructure_ac_apparent_power_volt_amperes",
+      "name": "helianthus_infrastructure_ac_apparent_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "volt_amperes"
     },
     {
-      "name": "helianthus_infrastructure_ac_current_amperes",
+      "name": "helianthus_infrastructure_ac_current",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "amperes"
     },
     {
-      "name": "helianthus_infrastructure_ac_frequency_hertz",
+      "name": "helianthus_infrastructure_ac_frequency",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "hertz"
     },
     {
       "name": "helianthus_infrastructure_ac_power_factor_ratio",
@@ -4734,28 +4738,31 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_ac_reactive_power_vars",
+      "name": "helianthus_infrastructure_ac_reactive_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "vars"
     },
     {
-      "name": "helianthus_infrastructure_ac_voltage_volts",
+      "name": "helianthus_infrastructure_ac_voltage",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "volts"
     },
     {
-      "name": "helianthus_infrastructure_apparent_power_volt_amperes",
+      "name": "helianthus_infrastructure_apparent_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "volt_amperes"
     },
     {
       "name": "helianthus_infrastructure_breaker_open",
@@ -4774,36 +4781,40 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_energy_export_joules",
+      "name": "helianthus_infrastructure_energy_export",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "joules"
     },
     {
-      "name": "helianthus_infrastructure_energy_import_joules",
+      "name": "helianthus_infrastructure_energy_import",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "joules"
     },
     {
-      "name": "helianthus_infrastructure_export_active_power_watts",
+      "name": "helianthus_infrastructure_export_active_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "watts"
     },
     {
-      "name": "helianthus_infrastructure_export_reactive_power_vars",
+      "name": "helianthus_infrastructure_export_reactive_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "vars"
     },
     {
       "name": "helianthus_infrastructure_fault_present",
@@ -4814,20 +4825,22 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_infrastructure_import_active_power_watts",
+      "name": "helianthus_infrastructure_import_active_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "watts"
     },
     {
-      "name": "helianthus_infrastructure_import_reactive_power_vars",
+      "name": "helianthus_infrastructure_import_reactive_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "vars"
     },
     {
       "name": "helianthus_infrastructure_ready",
@@ -5170,12 +5183,13 @@
       "constant_unit": "kelvin"
     },
     {
-      "name": "helianthus_thermal_circuit_flow_temperature_kelvin",
+      "name": "helianthus_thermal_circuit_flow_temperature",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "kelvin"
     },
     {
       "name": "helianthus_thermal_demand_ratio",
@@ -5186,20 +5200,22 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_thermal_dhw_setpoint_kelvin",
+      "name": "helianthus_thermal_dhw_setpoint",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "kelvin"
     },
     {
-      "name": "helianthus_thermal_dhw_temperature_kelvin",
+      "name": "helianthus_thermal_dhw_temperature",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "kelvin"
     },
     {
       "name": "helianthus_thermal_fault_present",
@@ -5210,20 +5226,22 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_thermal_flow_cubic_meters_per_second",
+      "name": "helianthus_thermal_flow",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "cubic_meters_per_second"
     },
     {
-      "name": "helianthus_thermal_heat_generator_flow_temperature_kelvin",
+      "name": "helianthus_thermal_heat_generator_flow_temperature",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "kelvin"
     },
     {
       "name": "helianthus_thermal_operation_active",
@@ -5234,12 +5252,13 @@
       "constant_unit": "none"
     },
     {
-      "name": "helianthus_thermal_power_watts",
+      "name": "helianthus_thermal_power",
       "type": "gauge",
       "labels": [
-        "slot"
+        "slot",
+        "unit"
       ],
-      "constant_unit": "none"
+      "constant_unit": "watts"
     },
     {
       "name": "helianthus_thermal_relative_humidity_ratio",
