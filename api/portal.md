@@ -198,7 +198,9 @@ graduation/parity contract. These operations are not `PortalCatalogV1` or
 
 Each name is a [method](graphql.md#calling-a-method) of the eBUS driver. The
 browser sends it with the mutation `ebusreg_call`; the names in parentheses are the
-members of its JSON input.
+members of its JSON input. `input` is base64 of that JSON object. The answer has no
+typed fields for the result: `native` is base64 of the JSON result, and the browser
+decodes it.
 
 The catalog/action route and the B503 route are an exclusive operation-to-route
 split, not a fallback or compatibility shim. The B503 route does not expand the
@@ -363,8 +365,10 @@ epoch; a completion may mutate presentation only when both its target address
 and captured epoch still match, otherwise it is discarded.
 
 The available state includes Errors, Service, History, and Live-Monitor tabs.
-The History tab uses the typed B503 history GraphQL records for the selected
-target and has `data-role="vaillant-b503-tab-history"`; it does not infer
+The History tab uses the B503 history records for the selected target. The method
+`vaillant_errors_history` returns them as the list `records` of its JSON result,
+which the browser decodes from the base64 text in `native` of `ebusreg_call`. The
+tab has `data-role="vaillant-b503-tab-history"`; it does not infer
 history from labels or retained aggregate data. The section-projection card
 uses `data-role="projection-b503-card"` only for `AVAILABLE` B503 capability.
 
@@ -378,7 +382,7 @@ operator confirmation.
 ### Required implementation checks
 
 Gateway #552 must mechanically check the five rows above, target invalidation,
-projection card admission, session ownership/nav-away cleanup, typed history,
+projection card admission, session ownership/nav-away cleanup, decoded history records,
 AD02 banner, keyboard/accessibility, reconnect/error, and frontend epoch
 rollover. The stable B503 selectors and contract wording are checked in this
 repository by `scripts/check_portal_ux_contract.py` and

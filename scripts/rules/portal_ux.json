@@ -38,7 +38,7 @@
   "SELECTED_TARGET_TYPED_HISTORY": {
     "kind": "str",
     "reason": "Preserve the existing selected target typed history contract obligation.",
-    "value": "The History tab uses the typed B503 history GraphQL records for the selected\ntarget and has `data-role=\"vaillant-b503-tab-history\"`; it does not infer\nhistory from labels or retained aggregate data."
+    "value": "The History tab uses the B503 history records for the selected target. The method\n`vaillant_errors_history` returns them as the list `records` of its JSON result,\nwhich the browser decodes from the base64 text in `native` of `ebusreg_call`. The\ntab has `data-role=\"vaillant-b503-tab-history\"`; it does not infer\nhistory from labels or retained aggregate data."
   },
   "B503_KEYBOARD_ACCESSIBILITY": {
     "kind": "str",

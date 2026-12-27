@@ -8,6 +8,7 @@ The fields, and the gateway or SemReg change that the case stands for:
 - entry kinds, directions and planes: a changed closed set
 - result member names per read: a renamed member or one moved to another read
 - cut identifier rule: a read answered from another cut than the pinned one
+- next page: a request that sends the token without the cut identifier
 - retention: another number of kept cuts or another time
 - omission reasons: a renamed or missing reason
 - frontier reasons and entry status: a renamed value
@@ -90,7 +91,10 @@ CLAUSES = (
     "For one cut and one request both surfaces carry the same canonical record (API-2).",
     "Every read is answered from one graph cut and carries its identifier (CUT-1).",
     "A client must not combine parts of two cuts in one answer, one page sequence or one object of its own.",
+    "repeat the same request with `page_token` set to `next_page` and `cut_id` set to the cut identifier of the page that gave the token:",
+    "`cut_id` of a listing or a traversal, `cut.cut_id` of a lens.",
     "The token belongs to its cut and its request.",
+    "without `cut_id` the read takes the newest cut, and the token of an earlier cut is refused with `revision_conflict`.",
     "at most 8 cuts, each for at most 120 seconds after it stopped being the newest (CUT-3).",
     "The gateway never answers from another cut instead.",
     "`completeness` is `complete` or `partial`.",

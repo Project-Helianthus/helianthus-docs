@@ -40,7 +40,7 @@ An argument that this table does not name is refused.
 | Argument | Listing | Traversal | Lens | Meaning |
 | --- | --- | --- | --- | --- |
 | `page_size` | required | required | required | Entries per page |
-| `page_token` | optional | optional | optional | `next_page` of the page before |
+| `page_token` | optional | optional | optional | `next_page` of the page before; send it with the `cut_id` of that page |
 | `cut_id` | optional | optional | optional | Read exactly this cut |
 | `kind` | optional | no | no | Only resources of this kind, for example `resource.inverter` |
 | `plane` | optional | no | no | Only resources in this plane |
@@ -101,7 +101,11 @@ Without `cut_id` it is the newest cut. A client must not combine parts of two
 cuts in one answer, one page sequence or one object of its own.
 
 To read the next page, repeat the same request with `page_token` set to
-`next_page`. The token belongs to its cut and its request.
+`next_page` and `cut_id` set to the cut identifier of the page that gave the
+token: `cut_id` of a listing or a traversal, `cut.cut_id` of a lens. The token
+belongs to its cut and its request. It does not select the cut: without `cut_id`
+the read takes the newest cut, and the token of an earlier cut is refused with
+`revision_conflict`.
 
 The gateway keeps the newest cut and each cut that an unexpired page token names:
 at most 8 cuts, each for at most 120 seconds after it stopped being the newest

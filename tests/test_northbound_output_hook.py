@@ -42,6 +42,7 @@ must reject that page. Fields and the wording change each case catches:
 - precedence: letting the lifecycle page's rule win for `output`
 - precedence scope: widening this page beyond the single name `output`
 - precedence remainder: lifting the lifecycle rule for other names
+- host instances: a repeated pair in the flag shown as one refused instance
 - owner narrowing: the lifecycle page drops, hides, moves or widens the
   statement on `output` right after its hook admission paragraph
 """
@@ -227,6 +228,40 @@ class NorthboundOutputHookTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing architecture/northbound-output-hook.md", result.stderr)
         self.assertIn("missing architecture/runtime-driver-lifecycle.md", result.stderr)
+
+
+class DriverHostCompositionTest(unittest.TestCase):
+    """The host page separates a refused flag from a refused instance.
+
+    A repeated pair inside `-host-instances` stops the gateway at its command
+    line, so it is not one of the refusals that the runtime list shows.
+    """
+
+    PAGE = " ".join(
+        (ROOT / "architecture/driver-host-composition.md").read_text(encoding="utf-8").split()
+    )
+    SINGLE = "When the flag is accepted, the gateway refuses single instances and starts the others in these cases:"
+
+    def test_repeated_pair_refuses_the_whole_flag(self) -> None:
+        self.assertEqual(self.PAGE.count(self.SINGLE), 1)
+        whole = self.PAGE.split(self.SINGLE)[0]
+        self.assertIn(
+            "It refuses the whole flag when the array is malformed or repeats a kind and instance pair. "
+            "The gateway then does not start: no driver runs, and there is no runtime list",
+            whole,
+        )
+
+    def test_single_refusals_start_the_others(self) -> None:
+        self.assertEqual(self.PAGE.count(self.SINGLE), 1)
+        cases = self.PAGE.split(self.SINGLE)[1].split("A refused instance stays visible")[0]
+        self.assertEqual(
+            [case.strip(" .;") for case in cases.split(" - ")[1:]],
+            [
+                "another flag already configures the kind and instance pair; that instance stays",
+                "the factory refuses the configuration",
+                "two instances claim one transport and one of the claims is `exclusive`; both are refused",
+            ],
+        )
 
 
 if __name__ == "__main__":

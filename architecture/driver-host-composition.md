@@ -94,12 +94,18 @@ one SemReg host with them.
 
 The flags of the gateway configure the usual instances. The flag
 `-host-instances` adds more: a JSON array of host instances with `kind`,
-`instance`, `transport` and `options`. The gateway refuses one instance and
-starts the others in these cases:
+`instance`, `transport` and `options`. The gateway checks this array when it reads
+its command line. It refuses the whole flag when the array is malformed or repeats
+a kind and instance pair. The gateway then does not start: no driver runs, and
+there is no runtime list that could show the duplicate.
 
-- the kind and instance pair is configured twice;
+When the flag is accepted, the gateway refuses single instances and starts the
+others in these cases:
+
+- another flag already configures the kind and instance pair; that instance stays;
 - the factory refuses the configuration;
-- two instances claim one transport and one of the claims is `exclusive`.
+- two instances claim one transport and one of the claims is `exclusive`; both are
+  refused.
 
 A refused instance stays visible in the
 [runtime list](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4) as `FAILED`

@@ -925,6 +925,18 @@ def test_rejects_history_without_selected_target_typed_records() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "old,new",
+    (
+        ("returns them as the list `records` of its JSON result,", "returns them as typed GraphQL records,"),
+        ("which the browser decodes from the base64 text in `native` of `ebusreg_call`.",
+         "which the browser reads as GraphQL fields."),
+    ),
+)
+def test_rejects_history_that_is_not_decoded_from_native(old: str, new: str) -> None:
+    rejects(old, new)
+
+
 def test_rejects_history_label_or_aggregate_inference() -> None:
     rejects(
         CHECKER.SELECTED_TARGET_TYPED_HISTORY,
