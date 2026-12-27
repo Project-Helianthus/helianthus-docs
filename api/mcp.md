@@ -638,8 +638,13 @@ succeeded. In that time the same change under the same key returns the earlier
 result without a second request on the bus, and another change under that key is
 refused with `CONFLICT`. After that time the key is free: the same call writes to
 the bus again. A call that fails, also with `TIMEOUT`, frees its key at once, although
-its request may have reached the device. A key therefore does not protect a late
-retry. When a response is lost, read the setting before you send the change again.
+its request may have reached the device.
+
+The keys are in the memory of the running driver instance only. A restart of the
+instance or of the gateway frees every key, also within the 30 seconds: the same call
+then writes to the bus again. A key therefore does not protect a late retry or a retry
+after a restart. When a response is lost, read the setting before you send the change
+again.
 
 The event streams `broadcast`, `zone_update`, `dhw_update`, `energy_update`,
 `boiler_status_update`, `radio_devices_update` and `explorer_scan_progress` are

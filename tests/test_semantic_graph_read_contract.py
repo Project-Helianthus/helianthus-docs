@@ -11,6 +11,7 @@ The fields, and the gateway or SemReg change that the case stands for:
 - catalog read: a cut identifier or a pin promised for the read that has none
 - next page: a request that sends the token without the cut identifier
 - retention: another number of kept cuts or another time
+- listener: a kept earlier cut promised where only the newest cut is served
 - omission reasons: a renamed or missing reason
 - frontier reasons and entry status: a renamed value
 - absence: an unknown relation presented as absent
@@ -104,6 +105,7 @@ CLAUSES = (
     "without `cut_id` the read takes the newest cut, and the token of an earlier cut is refused with `revision_conflict`.",
     "at most 8 cuts, each for at most 120 seconds after it stopped being the newest (CUT-3).",
     "The gateway never answers from another cut instead.",
+    "The machine-to-machine listener serves the newest cut only and refuses a kept earlier cut too;",
     "`completeness` is `complete` or `partial`.",
     "Present such a result as partial (CUT-4).",
     "reason `depth_limit` or `fanout_limit` and the number of relations `not_followed` (TRV-6).",

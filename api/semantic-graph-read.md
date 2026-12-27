@@ -115,7 +115,9 @@ the read takes the newest cut, and the token of an earlier cut is refused with
 The gateway keeps the newest cut and each cut that an unexpired page token names:
 at most 8 cuts, each for at most 120 seconds after it stopped being the newest
 (CUT-3). A `cut_id` that is no longer kept is refused with `revision_conflict`.
-The gateway never answers from another cut instead.
+The gateway never answers from another cut instead. The machine-to-machine listener
+serves the newest cut only and refuses a kept earlier cut too; see
+[its graph reads](../docs/platform/public-graphql-m2m-v1.md#graph-reads).
 
 There is no global revision. To find out whether anything changed, compare cut
 identifiers.

@@ -99,6 +99,18 @@ A complete request body:
 The answer has the record as one string of canonical JSON in `data`, under the root
 field.
 
+The listener serves a listing, a traversal and a lens from the newest cut only. To
+apply the allow-list, it lists the resources of the newest cut after each of these
+reads. When that is not the cut of the answer, the read is refused with
+`revision_conflict`. This has two effects:
+
+- A `cut_id` of an earlier cut is refused, with or without a `page_token`, also while the
+  gateway still keeps that cut for the local endpoint and MCP.
+- A read without `cut_id` is refused when a new cut appears while it runs.
+
+After `revision_conflict`, discard the pages that you have and start again with the
+first page, without `cut_id` and `page_token`.
+
 ### Current Queries
 
 ```graphql

@@ -126,6 +126,17 @@ def refusal(body):
     return None if required <= given and set(body['variables']) <= set(declared) else 'REQUEST_INVALID'
 
 
+# The allow-list index of the listener reads the newest cut (gatewayGraphAssetIndex).
+CUT_CLAUSES = (
+    'The listener serves a listing, a traversal and a lens from the newest cut only.',
+    'When that is not the cut of the answer, the read is refused with `revision_conflict`.',
+    'A `cut_id` of an earlier cut is refused, with or without a `page_token`, also while the '
+    'gateway still keeps that cut for the local endpoint and MCP.',
+    'A read without `cut_id` is refused when a new cut appears while it runs.',
+    'discard the pages that you have and start again with the first page, without `cut_id` and `page_token`.',
+)
+
+
 def requests_section(page):
     return page.split('## Requests Of The Listener\n', 1)[1].split('\n## Archived Target Contract\n', 1)[0]
 
@@ -166,6 +177,28 @@ def test_request_drift_is_rejected(old, new):
     assert requests_section(M2M_PAGE).count(old) == 1
     with pytest.raises(AssertionError):
         check_requests(M2M_PAGE.replace(old, new))
+
+
+def check_newest_cut(page):
+    reads = requests_section(page).split('### Graph Reads\n', 1)[1].split('\n### ', 1)[0]
+    prose = ' '.join(reads.split())
+    for clause in CUT_CLAUSES:
+        assert clause in prose, clause
+
+
+def test_listener_promises_only_the_newest_cut():
+    check_newest_cut(M2M_PAGE)
+    graph_page = (ROOT / 'api/semantic-graph-read.md').read_text()
+    assert '](../docs/platform/public-graphql-m2m-v1.md#graph-reads)' in graph_page
+
+
+@pytest.mark.parametrize('clause', CUT_CLAUSES)
+def test_missing_newest_cut_rule_is_rejected(clause):
+    pattern = r'\s+'.join(re.escape(word) for word in clause.split())
+    changed, count = re.subn(pattern, '', M2M_PAGE)
+    assert count == 1
+    with pytest.raises(AssertionError):
+        check_newest_cut(changed)
 
 
 def test_local_graph_examples_are_refused_by_the_listener():
