@@ -111,6 +111,22 @@ A refused instance stays visible in the
 [runtime list](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4) as `FAILED`
 with the reason `CONFIG_INVALID`.
 
+The runtime list names an entry by its `driver_id`, not by its kind and instance:
+
+- An entry of `-host-instances`, accepted or refused, has the `driver_id`
+  `host.instance.<digest>`. The digest is the lowercase SHA-256 of the compact JSON
+  array `["<kind>","<instance>"]`, as Go encodes it.
+- An instance of another flag keeps the `driver_id` of that flag, for example
+  `modbus.sunspec`.
+
+When `-host-instances` repeats the pair of another flag, the list thus shows two
+entries with different identifiers: the refused one under `host.instance.<digest>`,
+and the instance that stays under its own `driver_id`.
+
+The flags of the Matter output are the one exception, because their instance also has
+an identifier of the form `host.instance.<digest>`. When `-host-instances` declares
+the same pair, the declared instance takes precedence and the list shows one entry.
+
 ### Another host
 
 Any program can host the same drivers. `host.Open(ctx, cfg, factories...)` opens

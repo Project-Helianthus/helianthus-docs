@@ -263,6 +263,22 @@ class DriverHostCompositionTest(unittest.TestCase):
             ],
         )
 
+    def test_refused_repeat_has_its_own_driver_id(self) -> None:
+        self.assertEqual(self.PAGE.count("A refused instance stays visible"), 1)
+        visible = self.PAGE.split("A refused instance stays visible")[1].split("### Another host")[0]
+        for statement in (
+            "The runtime list names an entry by its `driver_id`, not by its kind and instance",
+            "An entry of `-host-instances`, accepted or refused, has the `driver_id` `host.instance.<digest>`. "
+            'The digest is the lowercase SHA-256 of the compact JSON array `["<kind>","<instance>"]`',
+            "An instance of another flag keeps the `driver_id` of that flag",
+            "the list thus shows two entries with different identifiers: the refused one under "
+            "`host.instance.<digest>`, and the instance that stays under its own `driver_id`.",
+            "The flags of the Matter output are the one exception",
+            "the declared instance takes precedence and the list shows one entry.",
+        ):
+            with self.subTest(statement=statement):
+                self.assertIn(statement, visible)
+
 
 if __name__ == "__main__":
     unittest.main()
