@@ -8,6 +8,7 @@ The fields, and the gateway or SemReg change that the case stands for:
 - entry kinds, directions and planes: a changed closed set
 - result member names per read: a renamed member or one moved to another read
 - cut identifier rule: a read answered from another cut than the pinned one
+- catalog read: a cut identifier or a pin promised for the read that has none
 - next page: a request that sends the token without the cut identifier
 - retention: another number of kept cuts or another time
 - omission reasons: a renamed or missing reason
@@ -91,7 +92,9 @@ CLAUSES = (
     "The planes are `physical`, `energy`, `hydraulic`, `control`, `diagnostic` and `provenance`.",
     "A traversal names either `lens` or `planes`, never both.",
     "For one cut and one request both surfaces carry the same canonical record (API-2).",
-    "Every read is answered from one graph cut and carries its identifier (CUT-1).",
+    "A listing, a traversal and a lens retrieval are each answered from one graph cut and carry its identifier (CUT-1).",
+    "The catalog read carries no cut identifier and cannot be pinned to a cut.",
+    "Its `digest` identifies the catalog. A result that was read with the same catalog has the same value in `catalog`.",
     "A client must not combine parts of two cuts in one answer, one page sequence or one object of its own.",
     "repeat the same request with `page_token` set to `next_page` and `cut_id` set to the cut identifier of the page that gave the token:",
     "`cut_id` of a listing or a traversal, `cut.cut_id` of a lens.",
@@ -319,11 +322,22 @@ def test_argument_table_matches_the_graphql_schema(field: str, column: int) -> N
     ('{ semantic_lens(lens: "l", entry: {kind: "sites"}, direction: "both", page_size: 1) }', None),
     ('{ semantic_lens(lens: "l", entry: {kind: "sites", x: "y"}, direction: "both", depth: 1, page_size: 1) }', None),
     ("{ semantic_element_catalog(page_size: 1) }", None),
+    ('{ semantic_element_catalog(cut_id: "c") }', None),
 ))
 def test_malformed_graphql_request_fails_before_the_read_without_a_code(query: str, variables) -> None:
     result, reads = execute(query, variables)
     assert result.data is None and result.errors and reads == []
     assert all("code" not in (error.extensions or {}) for error in result.errors)
+
+
+def test_cut_identifier_is_promised_only_for_the_reads_that_take_one() -> None:
+    fields = SCHEMA.query_type.fields
+    assert [name for _, name, _, _ in READS if "cut_id" in fields[name].args] == [
+        "semantic_resources", "semantic_traversal", "semantic_lens",
+    ]
+    assert not re.search(r"\b(?:every|each|all|any)(?: \w+)? reads? (?:is|are) answered", visible(TEXT), re.I)
+    catalog = re.search(r"^The catalog result has (.*?)\.", TEXT, re.M | re.S)
+    assert codes(catalog[1]) == ["digest", "status", "planes", "lenses", "entries", "field_metadata"]
 
 
 def test_documented_graphql_examples_reach_the_read() -> None:

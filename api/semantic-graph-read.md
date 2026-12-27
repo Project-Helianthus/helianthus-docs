@@ -96,9 +96,14 @@ and symbols that a pack declares for a field.
 
 ## One cut per read
 
-Every read is answered from one graph cut and carries its identifier (CUT-1).
-Without `cut_id` it is the newest cut. A client must not combine parts of two
-cuts in one answer, one page sequence or one object of its own.
+A listing, a traversal and a lens retrieval are each answered from one graph cut
+and carry its identifier (CUT-1). Without `cut_id` it is the newest cut. A client
+must not combine parts of two cuts in one answer, one page sequence or one object
+of its own.
+
+The catalog read carries no cut identifier and cannot be pinned to a cut. Its
+`digest` identifies the catalog. A result that was read with the same catalog has
+the same value in `catalog`.
 
 To read the next page, repeat the same request with `page_token` set to
 `next_page` and `cut_id` set to the cut identifier of the page that gave the
