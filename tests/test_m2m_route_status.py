@@ -4,7 +4,11 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ('api/graphql.md', 'docs/platform/public-graphql-m2m-v1.md')
 FLAGS = ('listen', 'server-name', 'server-cert', 'server-key', 'allowed-assets')
-QUERIES = ('semanticPVCurrent', 'semanticStorageCurrent', 'semanticEVSECurrent')
+# The root fields and operation names that the listener accepts.
+QUERIES = ('semantic_pv_current', 'semantic_storage_current', 'semantic_evse_current',
+           'SemanticPVCurrent', 'SemanticStorageCurrent', 'SemanticEVSECurrent',
+           'SemanticResources', 'SemanticTraversal', 'SemanticLens', 'SemanticElementCatalog')
+RETIRED_QUERIES = ('semanticPVCurrent', 'semanticStorageCurrent', 'semanticEVSECurrent')
 
 
 def matches(page, handler, config, binder, runtime):
@@ -26,7 +30,13 @@ def matches(page, handler, config, binder, runtime):
 # Self-contained excerpts of the gateway facts the pages must match, so the
 # test does not depend on any provisioned external checkout.
 HANDLER = '''route                     = "/graphql/m2m/v1"
-semanticPVCurrent semanticStorageCurrent semanticEVSECurrent'''
+case "SemanticPVCurrent": root = "semantic_pv_current"
+case "SemanticStorageCurrent": root = "semantic_storage_current"
+case "SemanticEVSECurrent": root = "semantic_evse_current"
+"SemanticResources": {root: "semantic_resources"}
+"SemanticTraversal": {root: "semantic_traversal"}
+"SemanticLens": {root: "semantic_lens"}
+"SemanticElementCatalog": {root: "semantic_element_catalog"}'''
 CONFIG = '''func (config M2MGraphQLConfig) Disabled() bool {
 	return config.ListenAddr == "" && config.ServerName == "" && config.ServerCertFile == "" &&
 		config.ServerKeyFile == "" && len(config.AllowedAssets) == 0
@@ -51,3 +61,13 @@ def test_status_against_gateway_facts():
                     page.replace('| Partial gateway settings | Rejected |', '| Partial gateway settings | Accepted |'),
                     page.replace('| `m2mCurrentSnapshot` | Unimplemented target |', '| `m2mCurrentSnapshot` | Implemented |')):
             assert not matches(bad, handler, config, binder, runtime)
+        # Each query name catches a page or a listener that drops that one name.
+        for name in QUERIES:
+            assert not matches(page.replace(name, 'removed_query'), handler, config, binder, runtime)
+            assert not matches(page, handler.replace(name, 'removed_query'), config, binder, runtime)
+
+
+def test_pages_name_only_served_root_fields():
+    for path in PAGES:
+        page = (ROOT / path).read_text()
+        assert not any(name in page for name in RETIRED_QUERIES)

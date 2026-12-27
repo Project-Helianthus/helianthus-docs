@@ -9,9 +9,13 @@ must reject that page. Fields and the wording change each case catches:
 - hook version: accepting `output` at a version other than `1`
 - absent version: accepting an `output` declaration with no version
 - empty list: refusing an empty hook list
-- southbound eeBUS registration: requiring that driver to declare `output`
 - wrong direction: admitting `output` on a descriptor that is not northbound
-- reserved names: accepting `mcp`, `setup`, `portal`, `semantic` or `evidence`
+- reserved names: refusing `mcp`, `setup`, `portal`, `semantic` or `evidence`
+- reserved version: accepting a reserved name at a version other than `1`
+- reserved count: accepting a reserved name twice
+- reserved direction: binding the reserved names to one direction
+- mixed list: accepting `output` beside a reserved name
+- repeated output: accepting `output` twice
 - other names: accepting a name that is neither `output` nor reserved
 - refusal effect: installing a partial registry
 - retained state: discarding last-known-good state
@@ -27,15 +31,19 @@ must reject that page. Fields and the wording change each case catches:
 - health GraphQL: naming a lifecycle GraphQL read for the snapshot
 - health authority: citing the superseded driver runtime API page instead of
   the MCP lifecycle contract
+- semantic source: an output that reads a source other than SemReg
+- partner change: a change that does not go to the owner of the setting
+- process: an output that runs outside the gateway process
+- gateway mapping: a mapping or feed held by the gateway
+- output rows: a changed driver, instance, served data or build of an output
 - lens: restating the lens rules
-- device choice: choosing which devices are published
+- device choice: a gateway that chooses what is published
 - provenance label: dropping Proven, naming a Hypothesis, or emptying Unknown
-- precedence: letting the registration page's empty-hook rule win for `output`
-- precedence scope: widening the exception beyond the single name `output`
-- precedence remainder: lifting the empty-hook rule for other names or
-  directions
+- precedence: letting the lifecycle page's rule win for `output`
+- precedence scope: widening this page beyond the single name `output`
+- precedence remainder: lifting the lifecycle rule for other names
 - owner narrowing: the lifecycle page drops, hides, moves or widens the
-  narrowing it states right after its hook rejection paragraph
+  statement on `output` right after its hook admission paragraph
 """
 
 from __future__ import annotations
@@ -59,14 +67,18 @@ BLOCKS = [block for blocks in checker.REQUIREMENTS.values() for block in blocks]
 MUTATIONS = (
     ("direction", "A northbound descriptor may register", "A southbound descriptor may register"),
     ("spelling", "may register the hook spelling `output`", "may register the hook spelling `outputs`"),
-    ("cardinality", "the single name `output`", "several names"),
+    ("cardinality", "single name on the hook list", "first of several names on the hook list"),
     ("hook version", "hook version `1`, the only supported\nversion", "any hook version, each a supported\nversion"),
     ("absent version", "with no version or with any other version\nfails", "with any other version\nfails"),
-    ("empty list", "An empty hook list remains a valid registration", "An empty hook list is refused"),
-    ("southbound eeBUS registration", "registers with an empty hook list, and that\nregistration stays valid", "must declare `output`, and that\nregistration stays valid"),
-    ("wrong direction", "on a descriptor that is not\nnorthbound is refused", "on a descriptor that is not\nnorthbound is accepted"),
-    ("reserved names", "`evidence` fail as unimplemented", "`evidence` are admitted"),
-    ("other names", "fails as\nunknown", "is accepted"),
+    ("empty list", "An empty hook\nlist remains a valid registration", "An empty hook\nlist is refused"),
+    ("wrong direction", "on a descriptor that is not northbound is refused", "on a descriptor that is not northbound is accepted"),
+    ("reserved names", "`evidence` are\nadmitted once each", "`evidence` are\nunimplemented once each"),
+    ("reserved version", "once each at version `1`", "once each at any version"),
+    ("reserved count", "once each at version `1`", "each at version `1`"),
+    ("reserved direction", "on every direction and in any combination", "on southbound only"),
+    ("mixed list", "beside a reserved name fails as unimplemented", "beside a reserved name is accepted"),
+    ("repeated output", "twice fails as a duplicate", "twice is accepted"),
+    ("other names", "reserved names fails as unknown", "reserved names is accepted"),
     ("refusal effect", "admits nothing", "installs a partial registry"),
     ("retained state", "last-known-good state unchanged", "last-known-good state discarded"),
     ("publication", "does not by itself publish a fact", "publishes a fact"),
@@ -80,13 +92,21 @@ MUTATIONS = (
     ("health MCP read", "existing MCP driver object", "existing MCP and GraphQL surfaces"),
     ("full driver object", "which keeps every\nmember that contract lists", "which keeps only these\nthree members"),
     ("reduced object", "this page defines no reduced object", "this page defines a reduced object"),
+    ("semantic source", "It takes its semantic data from SemReg only", "It may take its semantic data from a native registry"),
+    ("partner change", "it goes to\nthe owner of the setting", "it goes to\nthe native device"),
+    ("process", "Both run in the gateway process", "Both run in a second process"),
+    ("gateway mapping", "holds no mapping, target table or feed for either", "holds the mapping of both"),
+    ("output rows eeBUS driver", "| eeBUS | `eebusreg`, instance `eebus.primary` |", "| eeBUS | `eebus`, instance `eebus.primary` |"),
+    ("output rows eeBUS node", "on the same node that reads the partner", "on a second node"),
+    ("output rows Matter driver", "| Matter | `matter`, the bridge of `helianthus-matterreg` |", "| Matter | `matter`, a gateway feed |"),
+    ("output rows Matter build", "Builds without the tag `nomatter`", "Every gateway build"),
     ("lens", "does not restate the lens rules", "restates the lens rules"),
-    ("device choice", "does not choose which devices\nare published", "chooses which devices\nare published"),
+    ("device choice", "decided by the mapping of its driver, not by the gateway", "decided by the gateway"),
     ("provenance Proven", "**Proven** means a fact", "**Proven** names nothing"),
-    ("provenance Hypothesis", "**Hypothesis**\nnames nothing on this page", "**Hypothesis**\nnames a second hook on this page"),
-    ("provenance Unknown", "**Unknown** names device publication", "**Unknown** names nothing"),
-    ("precedence", "this page\ntakes precedence over that rule", "that rule\ntakes precedence over this page"),
-    ("precedence scope", "narrows that rule for one\nname only", "lifts that rule for every\nname"),
+    ("provenance Hypothesis", "**Hypothesis** names nothing on this page", "**Hypothesis** names a second hook on this page"),
+    ("provenance Unknown", "**Unknown** names what a", "**Unknown** names nothing; a"),
+    ("precedence", "this page takes\nprecedence over that rule", "that rule takes\nprecedence over this page"),
+    ("precedence scope", "page owns one name only", "page owns every name"),
     ("precedence remainder", "that rule stands unchanged", "that rule no longer applies"),
 )
 
@@ -162,9 +182,9 @@ class NorthboundOutputHookTest(unittest.TestCase):
             ("hidden", OWNER_TEXT.replace(NARROWING, f"<!--\n{NARROWING}\n-->")),
             ("fenced", OWNER_TEXT.replace(NARROWING, f"```text\n{NARROWING}\n```")),
             ("moved", moved),
-            ("version", OWNER_TEXT.replace("at hook version `1`", "at any hook version")),
+            ("version", OWNER_TEXT.replace("alone at hook version `1`", "alone at any hook version")),
             ("direction", OWNER_TEXT.replace("a northbound descriptor may", "any descriptor may")),
-            ("remainder", OWNER_TEXT.replace("still fails as stated above", "is also accepted")),
+            ("remainder", OWNER_TEXT.replace("descriptor direction is refused", "descriptor direction is accepted")),
         ):
             with self.subTest(owner=name):
                 self.assertNotEqual(changed, OWNER_TEXT)
@@ -172,7 +192,7 @@ class NorthboundOutputHookTest(unittest.TestCase):
 
     def test_cli(self) -> None:
         checker_path = ROOT / "scripts" / "check_northbound_output_hook.py"
-        weakened = TEXT.replace("the single name `output`", "several names")
+        weakened = TEXT.replace("hook version `1`, the only supported", "any hook version, each a supported")
         owner_dropped = OWNER_TEXT.replace(NARROWING, "")
         with tempfile.TemporaryDirectory(prefix="northbound-output-hook-") as tmp:
             root = Path(tmp)

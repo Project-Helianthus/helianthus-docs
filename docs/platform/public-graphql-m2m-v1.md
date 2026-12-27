@@ -3,8 +3,14 @@
 The six M2M contract artifacts are excluded from this naming update because their shape differs from the emitted interface; docs-ebus#1166 tracks that limitation.
 
 **Current gateway status: Proven.** The gateway implements `/graphql/m2m/v1`
-on a dedicated TLS 1.3 listener. Its current SemReg queries are
-`semanticPVCurrent`, `semanticStorageCurrent`, and `semanticEVSECurrent`.
+on a dedicated TLS 1.3 listener. Its current SemReg queries have the root fields
+`semantic_pv_current`, `semantic_storage_current`, and `semantic_evse_current`, with
+the operation names `SemanticPVCurrent`, `SemanticStorageCurrent` and
+`SemanticEVSECurrent`.
+The listener also accepts the four graph reads `SemanticResources`,
+`SemanticTraversal`, `SemanticLens` and `SemanticElementCatalog`, with the root fields
+of the [semantic graph read](../../api/semantic-graph-read.md). The first three return only what
+belongs to an asset of the publication allow-list.
 The older canonical-PV `m2mCurrentSnapshot` schema is an unimplemented target;
 the implemented route does not establish that target contract.
 
@@ -20,7 +26,7 @@ no client principal is derived, and retired client-certificate flags are ignored
 | Surface | Status |
 | --- | --- |
 | `/graphql/m2m/v1` | Implemented, default off |
-| `semanticPVCurrent`, `semanticStorageCurrent`, `semanticEVSECurrent` | Current SemReg queries |
+| `semantic_pv_current`, `semantic_storage_current`, `semantic_evse_current` | Current SemReg queries |
 | `m2mCurrentSnapshot` | Unimplemented target |
 | Complete gateway settings | Required for a listener |
 | Partial gateway settings | Rejected |

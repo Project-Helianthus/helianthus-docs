@@ -1,27 +1,32 @@
 {
   "page": {
     "Authority": [
-      "The [runtime driver lifecycle](runtime-driver-lifecycle.md) owns registration,\nstart and stop. Health is the snapshot in the\n[G5 runtime lifecycle MCP contract](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4).\n**Proven** means a fact\nalready stated by those public contracts: an empty hook list is a valid\nregistration, the reserved names fail as unimplemented, start and stop belong\nto the driver manager, and health is that manager's snapshot. **Hypothesis**\nnames nothing on this page. **Unknown** names device publication and the lens\nrules, which stay with their owners. Qualification of a device family stays a\nseparate record.",
-      "The runtime driver lifecycle states that the first host requires an empty hook\nset and that all hook declarations fail. This page narrows that rule for one\nname only: for the hook spelling `output` on a northbound descriptor, this page\ntakes precedence over that rule. The runtime driver lifecycle names this page\nas the one narrowing of that rule. For every other hook name and every other\ndescriptor direction, that rule stands unchanged."
+      "The [runtime driver lifecycle](runtime-driver-lifecycle.md) owns registration,\nstart and stop. Health is the snapshot in the\n[G5 runtime lifecycle MCP contract](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4).\n**Proven** means a fact\nstated by those public contracts or by the merged gateway code: an empty hook\nlist is a valid registration, the reserved names are admitted at version `1`,\nstart and stop belong to the driver manager, and health is that manager's\nsnapshot. **Hypothesis** names nothing on this page. **Unknown** names what a\ncontroller or a partner device does with a published output. Qualification of a\ndevice family stays a separate record.",
+      "The runtime driver lifecycle owns the admission of the reserved hook names. This\npage owns one name only: for the hook spelling `output`, this page takes\nprecedence over that rule. The runtime driver lifecycle names this page as the\nowner of `output`. For every other hook name, that rule stands unchanged."
     ],
     "Hook admission": [
-      "A northbound descriptor may register the hook spelling `output`. The only\naccepted non-empty hook list on that descriptor is the single name `output`.\nAn empty hook list remains a valid registration.",
+      "A northbound descriptor may register the hook spelling `output`. It is then the\nsingle name on the hook list of that descriptor, declared once. An empty hook\nlist remains a valid registration.",
       "The `output` declaration carries hook version `1`, the only supported\nversion. An `output` declaration with no version or with any other version\nfails as an unsupported version.",
-      "The hook spelling `output` is accepted only on a northbound descriptor. The\nsouthbound eeBUS driver registers with an empty hook list, and that\nregistration stays valid. Declaring `output` on a descriptor that is not\nnorthbound is refused.",
-      "The host refuses every hook name other than `output`. The reserved names\n`mcp`, `setup`, `portal`, `semantic` and `evidence` fail as unimplemented.\nAny name that is neither `output` nor one of those reserved names fails as\nunknown. A refused hook list admits nothing and leaves the previous registry\nand its last-known-good state unchanged.",
+      "The hook spelling `output` is accepted only on a northbound descriptor.\nDeclaring `output` on a descriptor that is not northbound is refused.",
+      "The reserved names `mcp`, `setup`, `portal`, `semantic` and `evidence` are\nadmitted once each at version `1`, on every direction and in any combination.\n`output` beside a reserved name fails as unimplemented, and `output` declared\ntwice fails as a duplicate. Any name that is neither `output` nor one of those\nreserved names fails as unknown. A refused hook list admits nothing and leaves\nthe previous registry and its last-known-good state unchanged.",
       "Registering that descriptor does not by itself publish a fact."
     ],
     "Lifecycle and health": [
       "Start and stop are the existing driver-manager lifecycle. A disabled\ndescriptor does not start.",
       "Health is read from the existing driver-manager snapshot. Its health\nindicators are observed state, reason and the safety-quarantine flag. They are\nmembers of the closed driver object in the\n[MCP read data](../api/mcp.md#read-and-mutation-data), which keeps every\nmember that contract lists; this page defines no reduced object. That\nsnapshot remains the health read on the\nexisting MCP driver object. There is no lifecycle GraphQL API and no second\nhealth API."
     ],
+    "Outputs": [
+      "An output is a driver that reads SemReg and serves it to another system. It\nimplements `SemanticOutput` of\n[`semreg/v1/driver`](https://github.com/Project-Helianthus/helianthus-semreg/blob/main/semreg/v1/driver/consumer.go):\n`StartOutput(ctx, SemanticInput, ScopedOperations)`, or reads the same semantic\ninput of its session. It takes its semantic data from SemReg only. A change that\na partner asks for is a SemReg operation through `ScopedOperations`; it goes to\nthe owner of the setting.",
+      "The gateway hosts two outputs. Both run in the gateway process as instances of\ntheir driver, and the host plans, starts, recovers and stops them. The gateway\nholds no mapping, target table or feed for either.",
+      "| Output | Driver | Serves | Build |\n| --- | --- | --- | --- |\n| eeBUS | `eebusreg`, instance `eebus.primary` | SemReg resources to a paired eeBUS partner, on the same node that reads the partner | Every gateway build |\n| Matter | `matter`, the bridge of `helianthus-matterreg` | SemReg resources to a Matter controller | Builds without the tag `nomatter` |"
+    ],
     "Boundary": [
-      "This page does not restate the lens rules and does not choose which devices\nare published."
+      "This page does not restate the lens rules. Which resources and values an output\npublishes is decided by the mapping of its driver, not by the gateway."
     ]
   },
   "owner": {
     "document": "architecture/runtime-driver-lifecycle.md",
     "follows": "hook rejection and isolation",
-    "paragraph": "The [northbound output hook](northbound-output-hook.md) is the one narrowing of\nthe paragraph above: a northbound descriptor may declare the single hook name\n`output` at hook version `1`. Every other hook name, every other version of\n`output` and every other descriptor direction still fails as stated above."
+    "paragraph": "The [northbound output hook](northbound-output-hook.md) owns the one other hook\nname: a northbound descriptor may declare `output` alone at hook version `1`.\n`output` beside a reserved name, twice, at every other version or on every other\ndescriptor direction is refused."
   }
 }

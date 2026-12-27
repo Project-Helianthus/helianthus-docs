@@ -169,8 +169,9 @@ def test_rejects_reintroduced_expired_state(clause: str) -> None:
          "B503 may fall back to the catalog route."),
         ("base `SESSION_BUSY` presentation is neutral.",
          "base `SESSION_BUSY` presentation identifies another client."),
-        ("`vaillantErrorsHistory(target_address:limit:)`", "`vaillantErrorsHistory()`"),
-        ("`vaillantLiveMonitorSession(target_address:)`", "`vaillantLiveMonitorSession()`"),
+        ("`vaillant_errors_history(target_address:limit:)`", "`vaillant_errors_history()`"),
+        ("`vaillant_live_monitor_session(target_address:)`", "`vaillant_live_monitor_session()`"),
+        ("mutation `ebusreg_call`", "root field of each name"),
         (CHECKER.B503_TARGET_CLEANUP_SCOPE,
          "Target-switch cleanup is optional."),
         (CHECKER.B503_ENABLING_CLEANUP,
@@ -1092,3 +1093,15 @@ def test_data_rule_kinds_require_reasons(kind, monkeypatch):
 @pytest.mark.parametrize("operation", CHECKER.B503_MAIN_ROUTE_OPERATIONS.splitlines())
 def test_rejects_legacy_target_argument_spelling(operation: str) -> None:
     rejects(operation, operation.replace("target_address:", "targetAddress:"))
+
+
+@pytest.mark.parametrize("operation", CHECKER.B503_MAIN_ROUTE_OPERATIONS.splitlines())
+def test_rejects_retired_operation_name(operation: str) -> None:
+    name = operation.split("`")[1].split("(")[0]
+    head, *tail = name.split("_")
+    retired = head + "".join(word.capitalize() for word in tail)
+    rejects(operation, operation.replace(name, retired))
+
+
+def test_rejects_retired_issuer_token_spelling() -> None:
+    rejects("action:issuer_token:target_address:", "action:issuerToken:target_address:")

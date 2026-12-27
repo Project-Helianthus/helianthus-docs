@@ -82,6 +82,10 @@ PINS = (
     REGISTRY_DEPENDENCY,
 )
 PROVEN_CONCLUSION = "Conclusion: Proven."
+DEVICE_TYPE = "ebusreg_device"
+MCP_PARENT = "Device values of the namespace `ebusreg`"
+MCP_LIST = "`query.devices`"
+MCP_GET = "`query.device`"
 MARKDOWN = MarkdownIt("commonmark")
 TABLE_MARKDOWN = MarkdownIt("commonmark").enable("table")
 AUDIT_MARKERS = frozenset((
@@ -240,7 +244,7 @@ def _device_blocks(text: str, *, graphql_literals: bool = True) -> list[tuple[bo
     """Return full device declarations and bodies with GraphQL nesting honored."""
     masked = _mask_graphql_literals(text) if graphql_literals else text
     ignored = r"[ \t\r\n]+"
-    pattern = re.compile(rf"(?<![`A-Za-z0-9_])(?:(extend){ignored})?type{ignored}device\b(?!`)")
+    pattern = re.compile(rf"(?<![`A-Za-z0-9_])(?:(extend){ignored})?type{ignored}{DEVICE_TYPE}\b(?!`)")
     blocks: list[tuple[bool, str, str, str]] = []
     for match in pattern.finditer(masked):
         parens = brackets = 0
@@ -437,19 +441,17 @@ def _mcp_device_section(text: str) -> str:
     # Raw HTML has no stable Markdown token identity. Reject it in the tool
     # inventory so code-styled aliases cannot evade whole-inventory uniqueness.
     _visible_markdown_text(inventory, reject_html=True)
-    core = _list_item(inventory, "Core stable (`ebus_v1_*`)", level=1)
-    list_label = "`ebus_v1_registry_devices_list`"
-    if len(_list_items(inventory, list_label, level=None)) != 1:
-        raise CheckError("MCP registry devices.list must appear once in Implemented Surface")
-    list_entries = _list_items(core, list_label, level=3)
-    if len(list_entries) != 1 or _first_list_label(list_entries[0]) != list_label:
-        raise CheckError("MCP registry devices.list must appear once under Core stable")
-    get_label = "`ebus_v1_registry_devices_get`"
-    if len(_list_items(inventory, get_label, level=None)) != 1:
-        raise CheckError("MCP registry devices.get must appear once in Implemented Surface")
-    entries = _list_items(core, get_label, level=3)
-    if len(entries) != 1 or _first_list_label(entries[0]) != get_label:
-        raise CheckError("MCP registry devices.get must appear once under Core stable")
+    values = _list_item(inventory, MCP_PARENT, level=1)
+    if len(_list_items(inventory, MCP_LIST, level=None)) != 1:
+        raise CheckError("MCP query.devices must appear once in Implemented Surface")
+    list_entries = _list_items(values, MCP_LIST, level=3)
+    if len(list_entries) != 1 or _first_list_label(list_entries[0]) != MCP_LIST:
+        raise CheckError("MCP query.devices must appear once under the device values")
+    if len(_list_items(inventory, MCP_GET, level=None)) != 1:
+        raise CheckError("MCP query.device must appear once in Implemented Surface")
+    entries = _list_items(values, MCP_GET, level=3)
+    if len(entries) != 1 or _first_list_label(entries[0]) != MCP_GET:
+        raise CheckError("MCP query.device must appear once under the device values")
     return entries[0]
 
 
@@ -638,7 +640,7 @@ def validate_text(text: str, atr: str) -> None:
         definition
         for document in documents
         for definition in document.definitions
-        if definition.kind == "object_type_definition" and definition.name.value == "device"
+        if definition.kind == "object_type_definition" and definition.name.value == DEVICE_TYPE
     ]
     if len(device_definitions) != 1:
         raise CheckError("current types must contain exactly one device definition")
@@ -664,7 +666,7 @@ def validate_text(text: str, atr: str) -> None:
         for document in documents
         for definition in document.definitions
         if definition.kind in ("object_type_definition", "object_type_extension")
-        and definition.name.value == "device"
+        and definition.name.value == DEVICE_TYPE
         for field in (definition.fields or ())
     ]
     for name in ("discovery_source", "verification_state"):
@@ -720,7 +722,7 @@ def validate_text(text: str, atr: str) -> None:
         "`device(address:)` returns `null` for an unknown address.",
         "When a registry device has no address-slot record for the selected face, both\nfields resolve to GraphQL `null`.",
         "A slotless entry remains visible through\n`devices` and `device(address:)`",
-        "This matches MCP, which omits both\nsnake-case provenance members for the same slotless condition.",
+        "This matches MCP, where both\nsnake-case provenance members are `null` for the same slotless condition.",
         "Topology alias grouping, qualified cross-address identity, native observation,\nand per-face discovery provenance are distinct records.",
         SOURCE_RETENTION,
         TOPOLOGY_NON_PROOF,
@@ -749,8 +751,8 @@ def validate_mcp_text(text: str) -> None:
         "JSON response items carry `discovery_source` and\n      `verification_state` fields",
         "`passive_observed | static_seed | active_confirmed`",
         "`candidate | corroborated_pending | identity_confirmed`",
-        "Both are omitted when the registry has no slot record for the\n      address.",
-        "For `devices.list` the labels reflect the entry's\n      canonical primary address; for `devices.get(address=X)` the labels\n      reflect the queried address X.",
+        "Both are `null` when the registry has no slot record for the\n      address.",
+        "In the list of devices the labels reflect the entry's\n      canonical primary address; this value is an object with one\n      record for each address, and the labels reflect that address.",
         MCP_SOURCE_RETENTION,
     )
     for fragment in required:

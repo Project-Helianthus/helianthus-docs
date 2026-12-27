@@ -18,7 +18,7 @@ from markdown_it import MarkdownIt
 
 DOCUMENT = Path("architecture/runtime-driver-lifecycle.md")
 START = "## S0/A1: typed compiled-driver registration"
-END = "## S5: deferred managed adapters and DM-HOOKS"
+END = "## S5: managed adapters and driver hooks"
 REQUIREMENTS = {
     "descriptor `DriverID`": """| `DriverID` | Canonical, unique, nonempty UTF-8 ID matching `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`, at most 128 bytes; stable across restart and gateway rename |""",
     "descriptor Direction": """| Direction | Exactly `southbound`, `northbound` or `both`, explicitly selected per instance |""",
@@ -26,7 +26,7 @@ REQUIREMENTS = {
     "descriptor `NativeContractRef`": """| `NativeContractRef` | Nonempty `Owner`, `Contract` and `Version`, naming the public native owner, owner-defined contract and exact supported version/revision; sanitized, with no endpoint, credential, raw payload or handle |""",
     "descriptor Lifecycle adapter": """| Lifecycle adapter | Typed factory plus Runtime binding over DriverManager; registration stores the adapter without invoking it |""",
     "descriptor Owned `SourceID` set": """| Owned `SourceID` set | Stable configured source identities, each exclusively owned by one driver across the entire descriptor set and existing hub ownership |""",
-    "descriptor Hook declarations": """| Hook declarations | Optional versioned declarations; an empty set is required by this first host |""",
+    "descriptor Hook declarations": """| Hook declarations | Optional versioned declarations; an empty set is valid on every direction |""",
     "identity and authority": """Direction expresses supported roles. It grants no forwarding, native operation,
 publication, write permission, profile qualification or evidence grade.
 `DriverID`, `SourceID`, semantic asset/binding identity and lifecycle correlation
@@ -43,9 +43,10 @@ mutates no hub ownership. Retain unaffected last-known-good state and provenance
 rejected registration never grants admission.""",
     "hook rejection and isolation": """Recognize only hooks implemented by this host at their supported versions.
 Unknown hook names and unsupported versions fail explicitly. The reserved
-future names are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **all hook
-declarations currently fail**, including these names, because none is
-implemented. Reserving a name is not accepting a nonfunctional control.
+names are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **each is admitted
+once, at version `1`**, on every direction and in any combination. A name that
+occurs twice is refused. Declaring a name does not bind its surface; the host
+binds the surfaces of the [driver host](driver-host-composition.md#hook-surfaces).
 Registration and common lifecycle control contain no protocol, vendor or family
 switch and perform no endpoint I/O or semantic declaration.""",
     "coherent cached reads": """List/get read only the frozen registry and cached lifecycle state. List returns
@@ -81,7 +82,7 @@ hook and unsupported hook version. Mutating caller-owned descriptors after freez
 must not alter the registry. Permute registration order and assert sorted,
 coherent list/get views, including disabled entries, with no provider calls.
 Prove registration/control packages import no protocol package and that the
-production composition registers only `ebus.primary`. These are gateway test
+first production composition registers only `ebus.primary`. These are gateway test
 obligations, not executed tests or wire-evidence claims in this prose slice.""",
 }
 
@@ -97,12 +98,13 @@ a placeholder accepting controls it cannot execute. No family mutates another
 family's state. Synthetic isolation fixtures use separate assets under the
 current one-source-per-asset constraint.""",
     'S5 epoch-aware Portal key': """The existing Portal contribution key is `{DriverID, Generation}` with no source
-epoch, while driver generation restarts in each epoch. DM-HOOKS must supply a
-per-DriverID monotonic contribution generation or an epoch-aware key before
-contributions can safely span epoch succession. G5 registration does not solve
-that limitation or implement Portal, MCP, setup, semantic or evidence hooks.
-S5 sidecar migrations, shared-asset source isolation/LIFE-22 and the universal
-public SPI remain deferred; this slice closes none of them.""",
+epoch, while driver generation restarts in each epoch. A contribution can safely
+span epoch succession only with a
+per-DriverID monotonic contribution generation or an epoch-aware key. The host
+uses the first: it publishes the Portal page of an instance with a generation
+later than every one the running gateway published for that `DriverID`. The host
+withdraws the page when the instance stops. Shared-asset
+source isolation/LIFE-22 stays with its owner; this section does not close it.""",
 }
 
 

@@ -1,11 +1,12 @@
 # Bidirectional driver registration boundary
 
-Status: proposed architecture extension, tracked by
-[docs issue #715](https://github.com/Project-Helianthus/helianthus-docs-ebus/issues/715).
-This is a partial contract slice advancing
-[gateway issue #1125](https://github.com/Project-Helianthus/helianthus-gateway/issues/1125);
-it does not close that parent. Output registration and hooks below are proposed,
-not implemented or wired by this page. No operation router or Portal selection
+Status: partly implemented, tracked by
+[docs issue #715](https://github.com/Project-Helianthus/helianthus-docs-ebus/issues/715)
+and [gateway issue #1125](https://github.com/Project-Helianthus/helianthus-gateway/issues/1125).
+The gateway registry implements the directions and the hook declarations of this
+page, and two drivers read SemReg as an output: see
+[outputs](northbound-output-hook.md#outputs). The output binding identity, the
+projection declaration and the sink lifecycle below stay proposed. No operation router or Portal selection
 persistence owner is selected here. All public interfaces remain pre-stable
 until Helianthus 1.0.
 
@@ -22,8 +23,8 @@ implementation is not evidence of public endpoint exposure.
 
 **Proven** here means supported by those supplied public contracts, not device
 qualification or executed runtime acceptance. **Hypothesis** denotes proposed
-extension behavior in this page. **Unknown** covers unsupported native mappings,
-production output-hook wiring and the selection persistence owner. These labels
+extension behavior in this page. **Unknown** covers unsupported native mappings
+and the selection persistence owner. These labels
 are independent of qualification, freshness, runtime readiness and physical
 acceptance; registration changes none of those dimensions.
 
@@ -75,12 +76,14 @@ registry and preserves unaffected last-known-good state and provenance. A sink
 collision is about the same configured output binding, not merely two outputs
 projecting the same fact.
 
-Today's host requires an empty hook set: every hook declaration fails, including
-the reserved `mcp`, `setup`, `portal`, `semantic` and `evidence` names. Output
-concepts above cannot bypass that refusal. A future implemented hook schema needs
-separate review and acceptance before registration can admit it. O8 compiled
-driver packages remain the delivery boundary; this proposal adds no dynamic
-plugin loading, parallel control service or alternate lifecycle owner.
+An empty hook set is valid on every direction. Today's host admits hooks, including
+the reserved `mcp`, `setup`, `portal`, `semantic` and `evidence` names, each once
+at version `1` and in any combination, and the name `output` as the
+[output hook page](northbound-output-hook.md#hook-admission) states. Otherwise
+every hook declaration fails: an unknown name, another version, a repeated name.
+Output concepts above cannot bypass that refusal. O8 compiled driver packages
+remain the delivery boundary; there is no dynamic plugin loading, parallel
+control service or alternate lifecycle owner.
 
 ## Output lifecycle and retirement
 
@@ -135,11 +138,10 @@ late work from a retired incarnation cannot publish, mutate a successor or
 remove a successor's contribution. Retirement retains causal tombstones for
 their required lifetime rather than clearing them on reconnect.
 
-The existing Portal contribution key omits the source epoch while generation
-restarts in each epoch. As the lifecycle source states, DM-HOOKS must provide
-an epoch-aware key or a per-driver monotonic contribution generation before
-cross-epoch contributions are safe. This page does not choose or implement that
-mechanism.
+The Portal contribution key omits the source epoch while generation restarts in
+each epoch. As the lifecycle source states, the host publishes with a per-driver
+monotonic contribution generation, so cross-epoch contributions are safe. This
+page adds no second mechanism.
 
 D2 bootstrap, corrupt-load refusal and explicit repair rules remain intact.
 D3 START/STOP are idempotent by desired state with optimistic expected revisions;

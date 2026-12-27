@@ -1,26 +1,5 @@
 [
   {
-    "file": "api/graphql.md",
-    "token": "busAdmission",
-    "context": "busAdmission",
-    "count": 1,
-    "reason": "Preserved non-API identifier or documentary correspondence; no emitted member substitution authorized."
-  },
-  {
-    "file": "api/graphql.md",
-    "token": "current_temp_c",
-    "context": "current_temp_c",
-    "count": 1,
-    "reason": "Preserved non-API identifier or documentary correspondence; no emitted member substitution authorized."
-  },
-  {
-    "file": "api/graphql.md",
-    "token": "current_temp_c",
-    "context": "graphql:current_temp_c",
-    "count": 1,
-    "reason": "Preserved non-API identifier or documentary correspondence; no emitted member substitution authorized."
-  },
-  {
     "file": "api/mcp.md",
     "token": "readOnly",
     "context": "readOnly",
@@ -31,13 +10,6 @@
     "file": "api/mcp.md",
     "token": "frostProtC",
     "context": "frostProtC",
-    "count": 1,
-    "reason": "Preserved non-API identifier or documentary correspondence; no emitted member substitution authorized."
-  },
-  {
-    "file": "api/portal.md",
-    "token": "targetAddress",
-    "context": "targetAddress",
     "count": 1,
     "reason": "Preserved non-API identifier or documentary correspondence; no emitted member substitution authorized."
   },

@@ -19,7 +19,9 @@ CLAUSES = (
     """Require 1–32 distinct asset IDs, each at most 256 UTF-8 bytes and valid as
     SemReg `AssetID`. Reject duplicates, nulls, unknown arguments, wildcards,
     native locators and empty selection as `INVALID_ARGUMENT`. IDs are compared
-    byte-for-byte, without trimming, case folding or protocol interpretation.""",
+    byte-for-byte, without trimming, case folding or protocol interpretation.
+    The count is the bound of the merged gateway for one request, not a rule of
+    SemReg. This read does not list assets;""",
     """All GraphQL aliases in one operation share that capture and one
     wall TimePoint and clock-domain coordinates as defined below; take the union
     of their selected IDs before capture.
@@ -122,9 +124,8 @@ CLAUSES = (
     """GraphQL uses the existing snake_case JSON member names recursively, leaving
     already single-word members unchanged.""",
     """`meta.contract` is `{name: "helianthus-ebus-mcp", major: 1, minor: 0}`;
-    `meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`, as on the existing
-    SemReg-backed PV tool. This tool takes only `asset_ids`: it does not accept the
-    legacy `LIVE`/`SNAPSHOT` consistency selector or a replay snapshot ID.""",
+    `meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`. This tool takes only
+    `asset_ids`: it accepts no consistency selector and no replay snapshot ID.""",
     """Request failures have null `data` and the existing error object members
     `code`, `message`, `retriable`, `source_layer`; messages are sanitized and
     `source_layer` is `gateway`. Invalid input, conflict and overflow are not
@@ -416,3 +417,22 @@ def test_semantic_snapshot_read_rejects_graphql_member_renaming(member: str) -> 
 def test_expiry_availability_spelling_is_preserved() -> None:
     text = DOCUMENT.read_text(encoding="utf-8")
     assert "availability is respectively `available`, `degraded`, `degraded`, `unavailable`" in text
+
+
+def test_selection_promises_no_unlimited_read() -> None:
+    """The page states the bound of the gateway and no listing of all assets."""
+    text = " ".join(DOCUMENT.read_text(encoding="utf-8").split())
+    assert not re.search(r"any number of asset|without (?:a )?limit|list(?:s|ing)? (?:of )?all assets", text)
+    assert text.count("1–32 distinct asset IDs") == 1
+    assert text.count("32-asset bound") == 1
+
+
+def test_examples_use_registered_units_and_dimensions() -> None:
+    text = DOCUMENT.read_text(encoding="utf-8")
+    rows = {line.split("`")[1]: line for line in text.splitlines()
+            if line.startswith("| ") and "helianthus.pack." in line}
+    cells = {pack: row.split(" | ")[-1] for pack, row in rows.items()}
+    assert "not `unit.percent`" in cells["helianthus.pack.storage"]
+    assert "The unit of `storage.state.soc` is `unit.ratio`." in text
+    assert cells["helianthus.pack.thermal"].startswith("`unit.kelvin`, not `unit.celsius` (")
+    assert cells["helianthus.pack.thermal"].endswith("/ `thermal.dimension.zone` |")

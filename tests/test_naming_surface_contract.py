@@ -24,7 +24,7 @@ def test_adopted_contract():
 
 
 @pytest.mark.parametrize("old,new", [
-    ("type zone_state", "type ZoneState"),
+    ("type ebusreg_zone_state", "type ZoneState"),
     ("zone_room_temperature: Float", "currentTempC: Float"),
     ("zone_room_humidity: Float", "currentHumidityPct: Float"),
 ])
@@ -308,7 +308,9 @@ def test_main_unverified_without_reference(tmp_path, capsys, monkeypatch):
 @pytest.mark.parametrize("name", ["ebus.invoke", "ebus.devices", "ebus_invoke", "ebus_devices"])
 def test_removed_tool_not_reissued(name):
     docs = documents()
-    docs[1] = docs[1].replace("| ebus_v1_registry_devices_list |", "| " + name + " |")
+    present = "| driver_namespaces_list |"
+    assert docs[1].count(present) == 1
+    docs[1] = docs[1].replace(present, "| " + name + " |")
     with pytest.raises(ValueError):
         CHECKER.validate(*docs)
 
@@ -413,15 +415,15 @@ def test_offline_parity_branch(tmp_path, mutation):
 
 
 @pytest.mark.parametrize("adopted,removed", [
-    ('heating_mode', 'heatingMode'),
-    ('energy_category', 'EnergyCategory'),
-    ('energy_bucket', 'EnergyBucket'),
+    ('operating_mode', 'heatingMode'),
+    ('ebusreg_energy_channel', 'EnergyCategory'),
+    ('ebusreg_energy_series', 'EnergyBucket'),
     ('REGULATOR', 'regulator'),
     ('FUNCTION_MODULE', 'function_module'),
-    ('zones_update', 'zonesUpdate'),
-    ('energy_totals_update', 'energyTotalsUpdate'),
-    ('system_update', 'systemUpdate'),
-    ('circuits_update', 'circuitsUpdate'),
+    ('zone_update', 'zonesUpdate'),
+    ('energy_update', 'energyTotalsUpdate'),
+    ('boiler_status_update', 'systemUpdate'),
+    ('dhw_update', 'circuitsUpdate'),
     ('INTERPRETED', 'interpreted'),
     ('GPIO_ONLY', 'gpio_only'),
     ('ABSENT', 'absent'),
@@ -570,13 +572,13 @@ def test_exact_stale_prose_still_checked_beside_graphql_data(tmp_path):
 
 
 @pytest.mark.parametrize("type_name,field", [
-    ("system_state", "water_pressure"),
-    ("system_state", "flow_temperature"),
-    ("system_config", "adaptive_heating_curve_enabled"),
-    ("system_config", "heating_outdoor_bivalence_temperature_limit"),
-    ("system_config", "room_humidity_limit_maximum"),
-    ("system_properties", "hydraulic_scheme_code"),
-    ("system_properties", "functional_module_configuration_code"),
+    ("ebusreg_system_state", "water_pressure"),
+    ("ebusreg_system_state", "flow_temperature"),
+    ("ebusreg_system_config", "adaptive_heating_curve_enabled"),
+    ("ebusreg_system_config", "heating_outdoor_bivalence_temperature_limit"),
+    ("ebusreg_system_config", "room_humidity_limit_maximum"),
+    ("ebusreg_system_properties", "hydraulic_scheme_code"),
+    ("ebusreg_system_properties", "functional_module_configuration_code"),
 ])
 @pytest.mark.parametrize("mutation", ["missing", "renamed", "extra", "duplicate"])
 def test_system_member_contract_rejected(type_name, field, mutation):
