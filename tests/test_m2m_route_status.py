@@ -1,5 +1,9 @@
+import json
 from pathlib import Path
 import re
+
+from graphql import parse, print_ast
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ('api/graphql.md', 'docs/platform/public-graphql-m2m-v1.md')
@@ -71,3 +75,105 @@ def test_pages_name_only_served_root_fields():
     for path in PAGES:
         page = (ROOT / path).read_text()
         assert not any(name in page for name in RETIRED_QUERIES)
+
+
+# The fixed documents of the listener (the *FixedQuery constants of the handler).
+WALK = ('$entry: semantic_graph_entry_input!, $direction: String!, $depth: Int!, '
+        '$cut_id: String, $page_size: Int!, $page_token: String')
+WALK_ARGUMENTS = ('entry: $entry, direction: $direction, depth: $depth, cut_id: $cut_id, '
+                  'page_size: $page_size, page_token: $page_token')
+CURRENT = ('query %s($request: m2m_current_snapshot_request!) '
+           '{ %s(request: $request) { snapshot evaluation selections projection } }')
+FIXED = {
+    'SemanticResources': (
+        'query SemanticResources($cut_id: String, $page_size: Int!, $page_token: String, $kind: String, $plane: String) '
+        '{ semantic_resources(cut_id: $cut_id, page_size: $page_size, page_token: $page_token, kind: $kind, plane: $plane) }'),
+    'SemanticTraversal': (
+        f'query SemanticTraversal({WALK}, $lens: String, $planes: [String!], '
+        '$definitions: [semantic_graph_element_ref_input!]) '
+        f'{{ semantic_traversal({WALK_ARGUMENTS}, lens: $lens, planes: $planes, definitions: $definitions) }}'),
+    'SemanticLens': f'query SemanticLens({WALK}, $lens: String!) {{ semantic_lens({WALK_ARGUMENTS}, lens: $lens) }}',
+    'SemanticElementCatalog': 'query SemanticElementCatalog { semantic_element_catalog }',
+    'SemanticPVCurrent': CURRENT % ('SemanticPVCurrent', 'semantic_pv_current'),
+    'SemanticStorageCurrent': CURRENT % ('SemanticStorageCurrent', 'semantic_storage_current'),
+    'SemanticEVSECurrent': CURRENT % ('SemanticEVSECurrent', 'semantic_evse_current'),
+}
+CONTRACTS = {
+    'SemanticPVCurrent': 'PUBLIC_GRAPHQL_SEMANTIC_PV_V1',
+    'SemanticStorageCurrent': 'PUBLIC_GRAPHQL_SEMANTIC_STORAGE_V1',
+    'SemanticEVSECurrent': 'PUBLIC_GRAPHQL_SEMANTIC_EVSE_V1',
+}
+CODES = ['REQUEST_INVALID', 'QUERY_REJECTED', 'REQUEST_LIMIT_EXCEEDED', 'CONTRACT_INCOMPATIBLE',
+         'ASSET_FORBIDDEN', 'SOURCE_UNAVAILABLE']
+M2M_PAGE = (ROOT / PAGES[1]).read_text()
+
+
+def shape(query):
+    return print_ast(parse(query))
+
+
+def refusal(body):
+    """The code with which the listener refuses a graph read, or None."""
+    if set(body) != {'operationName', 'query', 'variables'}:
+        return 'REQUEST_INVALID'
+    name = body['operationName']
+    if name not in FIXED or shape(body['query']) != shape(FIXED[name]):
+        return 'QUERY_REJECTED'
+    declared = {item.variable.name.value: print_ast(item.type)
+                for item in parse(FIXED[name]).definitions[0].variable_definitions}
+    given = {key for key, value in body['variables'].items() if value is not None}
+    required = {key for key, kind in declared.items() if kind.endswith('!')}
+    return None if required <= given and set(body['variables']) <= set(declared) else 'REQUEST_INVALID'
+
+
+def requests_section(page):
+    return page.split('## Requests Of The Listener\n', 1)[1].split('\n## Archived Target Contract\n', 1)[0]
+
+
+def check_requests(page):
+    section = requests_section(page)
+    documents = re.findall(r'```graphql\n(.*?)\n```', section, re.S)
+    assert [shape(text) for text in documents] == [shape(text) for text in FIXED.values()]
+    body, = (json.loads(text) for text in re.findall(r'```json\n(.*?)\n```', section, re.S))
+    assert refusal(body) is None
+    assert dict(re.findall(r'^\| `(Semantic\w+)` \| `(PUBLIC_\w+)` \|$', section, re.M)) == CONTRACTS
+    assert re.findall(r'^\| `([A-Z_]+)` \| ', section, re.M) == CODES
+    prose = ' '.join(section.split())
+    for clause in ('exactly the members `operationName`, `query` and `variables`.',
+                   '`query` is the fixed document of the operation, as printed here.',
+                   'are for the local `/graphql` endpoint, and the listener refuses them.',
+                   '`variables` holds only variables that the document declares.',
+                   '`request` holds exactly `contract_id` and `asset_ref`, both strings:'):
+        assert clause in prose, clause
+
+
+def test_page_gives_the_fixed_requests_of_the_listener():
+    check_requests(M2M_PAGE)
+    assert '](../docs/platform/public-graphql-m2m-v1.md#requests-of-the-listener)' in (ROOT / PAGES[0]).read_text()
+
+
+@pytest.mark.parametrize('old,new', (
+    ('$page_size: Int!, $page_token: String, $kind', '$page_size: Int, $page_token: String, $kind'),
+    ('  semantic_element_catalog\n', '  catalog: semantic_element_catalog\n'),
+    ('"operationName": "SemanticLens"', '"operationName": "SemanticTraversal"'),
+    ('    "page_size": 100,\n', ''),
+    ('    "depth": 2,\n', '    "depth": 2,\n    "asset_ref": "asset:a",\n'),
+    ('  "operationName": "SemanticLens",\n', ''),
+    ('`PUBLIC_GRAPHQL_SEMANTIC_PV_V1`', '`PUBLIC_GRAPHQL_M2M_V1`'),
+    ('| `QUERY_REJECTED` |', '| `QUERY_REFUSED` |'),
+))
+def test_request_drift_is_rejected(old, new):
+    assert requests_section(M2M_PAGE).count(old) == 1
+    with pytest.raises(AssertionError):
+        check_requests(M2M_PAGE.replace(old, new))
+
+
+def test_local_graph_examples_are_refused_by_the_listener():
+    page = (ROOT / 'api/semantic-graph-read.md').read_text()
+    assert '](../docs/platform/public-graphql-m2m-v1.md#requests-of-the-listener)' in page
+    examples = re.findall(r'```graphql\n(.*?)\n```', page, re.S)
+    assert len(examples) == 2
+    for text, name in zip(examples, ('SemanticLens', 'SemanticTraversal')):
+        for query in (text, text.replace('query {', f'query {name} {{', 1)):
+            body = {'operationName': name, 'query': query, 'variables': {}}
+            assert refusal(body) == 'QUERY_REJECTED'

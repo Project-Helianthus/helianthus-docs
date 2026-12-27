@@ -183,8 +183,8 @@ strip and current-owner live-monitor READ/DISABLE controls remain admitted;
 the browser admits no second Enable and no other `UNKNOWN` presentation gains
 B503 tabs or actions. Target selection is resource-scoped.
 Every target-bearing B503 read or session request uses only the main public
-`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP
-graduation/parity contract. These operations are not `PortalCatalogV1` or
+`POST /graphql` endpoint. That endpoint serves the same driver methods as
+MCP, and both are pre-stable until 1.0. These operations are not `PortalCatalogV1` or
 `PortalActionInvokeV1` operations, and they do not call `/graphql/portal/v1`:
 
 - `vaillant_capabilities(target_address:)`

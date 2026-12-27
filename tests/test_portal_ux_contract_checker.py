@@ -161,7 +161,7 @@ def test_rejects_reintroduced_expired_state(clause: str) -> None:
          "The browser may create semantic state from source records."),
         ("Discovery\npermission controls visibility",
          "The browser decides action visibility"),
-        ("`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract.",
+        ("`POST /graphql` endpoint. That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.",
          "B503 endpoint is unspecified."),
         ("The browser obtains the catalog read model only through `POST /graphql/portal/v1`\nand the fixed `PortalCatalogV1` operation.",
          "The browser obtains the catalog read model through an unspecified endpoint."),
@@ -1117,3 +1117,11 @@ def test_rejects_retired_operation_name(operation: str) -> None:
 
 def test_rejects_retired_issuer_token_spelling() -> None:
     rejects("action:issuer_token:target_address:", "action:issuerToken:target_address:")
+
+
+def test_rejects_a_stable_graduation_claim_before_1_0() -> None:
+    # The operator's decision: every namespace is pre-stable until 1.0.
+    claim = "That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract."
+    required = (*CHECKER.REQUIRED, *CHECKER.B503_ROUTE_SURFACE_PARAGRAPHS)
+    assert not any("graduation" in value or "stable eBUS MCP" in value for value in required)
+    rejects("That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.", claim)

@@ -20,7 +20,9 @@ the operation names `SemanticPVCurrent`, `SemanticStorageCurrent` and
 The listener also accepts the four graph reads `SemanticResources`,
 `SemanticTraversal`, `SemanticLens` and `SemanticElementCatalog`, with the root fields
 of the [semantic graph read](semantic-graph-read.md). The first three return only what
-belongs to an asset of the publication allow-list.
+belongs to an asset of the publication allow-list. The listener takes only the fixed
+documents and variables of
+[the requests of the listener](../docs/platform/public-graphql-m2m-v1.md#requests-of-the-listener).
 The separate canonical-PV `m2mCurrentSnapshot` schema is an unimplemented target;
 the implemented route does not establish that target contract.
 

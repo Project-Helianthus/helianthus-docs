@@ -35,7 +35,7 @@ These reads show SemReg only. A native value or register is read in the
 
 ## Arguments
 
-An argument that this table does not name is refused.
+An argument that this table does not name is refused; see [Errors](#errors).
 
 | Argument | Listing | Traversal | Lens | Meaning |
 | --- | --- | --- | --- | --- |
@@ -168,11 +168,29 @@ followed per resource and definition: the walk goes on, and the resource is in
 ## Errors
 
 MCP gives the identifier as `error.code` with `isError: true` and `data: null`.
-GraphQL gives it as `errors[].extensions.code`.
+GraphQL gives it as `errors[].extensions.code` when the read itself refuses the
+request.
+
+GraphQL checks the request against the schema before the read runs. An unknown
+argument or input member, a missing required argument and a value of another type fail
+there. Such an answer has `data: null` and errors without `extensions.code`, so a client
+must not wait for `invalid_value`. For example, a listing without `page_size` answers:
+
+```json
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "Field \"semantic_resources\" argument \"page_size\" of type \"Int!\" is required but not provided.",
+      "locations": [{"line": 1, "column": 2}]
+    }
+  ]
+}
+```
 
 | Identifier | Cause |
 | --- | --- |
-| `invalid_value` | An argument is malformed, unknown or missing its value; a page token is malformed; a traversal names both a lens and planes, or neither |
+| `invalid_value` | `page_size` is below 1; `depth` is negative; `entry` does not fit its kind; a page token is malformed; a traversal names both a lens and planes, or neither. MCP only: an argument is unknown or has another type, or `page_size` is absent |
 | `invalid_enum` | An unknown direction, entry kind or plane |
 | `missing_member` | MCP only: `depth` is absent |
 | `membership_missing` | The lens is unknown, or a definition is not in a requested plane |
@@ -225,6 +243,10 @@ The `data` of a partial answer:
   ]
 }
 ```
+
+The two GraphQL examples are for the local `/graphql` endpoint. The machine-to-machine
+listener takes only its
+[fixed documents](../docs/platform/public-graphql-m2m-v1.md#requests-of-the-listener).
 
 Read where the energy flows, over GraphQL:
 

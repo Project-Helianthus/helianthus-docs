@@ -147,7 +147,7 @@ REQUIRED = (
     "`vaillant_live_monitor(action:issuer_token:target_address:)`",
     "`vaillant_live_monitor_session(target_address:)`",
     "browser sends it with the mutation `ebusreg_call`;",
-    "`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract.",
+    "`POST /graphql` endpoint. That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.",
     "exclusive operation-to-route\nsplit, not a fallback or compatibility shim.",
     "does not expand the\naccepted #974 catalog/action endpoint.",
     _rule("REQUIRED_fragment_31"),

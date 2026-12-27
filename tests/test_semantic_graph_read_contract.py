@@ -17,6 +17,7 @@ The fields, and the gateway or SemReg change that the case stands for:
 - coherence values and finding kinds: a changed closed set
 - bounds: page size, depth, fan-out, resources, relations, frontier, cut members
 - error identifiers: a renamed or missing identifier
+- malformed GraphQL requests: a code promised where the schema check refuses first
 - authority: a result that grants a command
 - example identifiers: an installation identity in place of a pseudonym
 """
@@ -26,6 +27,7 @@ import json
 from pathlib import Path
 import re
 
+from graphql import build_schema, graphql_sync
 from markdown_it import MarkdownIt
 import pytest
 
@@ -108,6 +110,12 @@ CLAUSES = (
     "The other values of `coherence` are `stale`, `dangling`, `outside_cut`, `excluded` and `conflict`.",
     "`duplicate_identity`, `same_unit`, `contradicted_absence`, `anchor_parent_unresolved` or `ungraphed`.",
     "Beyond a bound the read is refused with `bounds_exceeded`.",
+    "GraphQL gives it as `errors[].extensions.code` when the read itself refuses the request.",
+    "GraphQL checks the request against the schema before the read runs.",
+    "An unknown argument or input member, a missing required argument and a value of another type fail there.",
+    "Such an answer has `data: null` and errors without `extensions.code`, so a client must not wait for `invalid_value`.",
+    "MCP only: an argument is unknown or has another type, or `page_size` is absent",
+    "The two GraphQL examples are for the local `/graphql` endpoint.",
     "It grants no command (LRS-5). A change of a setting goes to the owner of the setting:",
 )
 
@@ -162,7 +170,10 @@ def validate(text: str) -> None:
     for clause in CLAUSES:
         assert normalized(clause) in prose, f"Missing contract clause: {clause}"
     fences = re.findall(r"```(\w+)\n(.*?)\n```", text, re.S)
-    calls = [json.loads(body) for language, body in fences if language == "json"]
+    refusal, *calls = [json.loads(body) for language, body in fences if language == "json"]
+    assert refusal["data"] is None and len(refusal["errors"]) == 1
+    assert set(refusal["errors"][0]) == {"message", "locations"}, "a schema error carries no code"
+    assert '"page_size" of type "Int!" is required' in refusal["errors"][0]["message"]
     assert calls[0]["name"] == "semantic_v1_resources_list"
     assert set(calls[0]["arguments"]) <= set(ARGUMENTS)
     result = calls[1]
@@ -248,3 +259,82 @@ def test_example_drift_is_rejected(old: str, new: str) -> None:
 def test_published_digest_is_rejected() -> None:
     with pytest.raises(AssertionError):
         validate(TEXT + "\n" + "a" * 64 + "\n")
+
+
+# The arguments of the merged gateway schema (addSemanticGraphQueries).
+SCHEMA = build_schema("""
+input semantic_graph_entry_input { kind: String!, resource: String, lens: String }
+input semantic_graph_pack_ref_input { id: String!, version: String! }
+input semantic_graph_element_owner_input {
+  kind: String!, pack: semantic_graph_pack_ref_input, contract: String, repository: String
+}
+input semantic_graph_element_ref_input {
+  id: String!, version: String!, owner: semantic_graph_element_owner_input!
+}
+type Query {
+  semantic_resources(
+    cut_id: String, page_size: Int!, page_token: String, kind: String, plane: String
+  ): String
+  semantic_traversal(
+    cut_id: String, page_size: Int!, page_token: String, entry: semantic_graph_entry_input!,
+    direction: String!, depth: Int!, lens: String, planes: [String!],
+    definitions: [semantic_graph_element_ref_input!]
+  ): String
+  semantic_lens(
+    cut_id: String, page_size: Int!, page_token: String, entry: semantic_graph_entry_input!,
+    direction: String!, depth: Int!, lens: String!
+  ): String
+  semantic_element_catalog: String
+}
+""")
+
+
+def execute(query: str, variables: dict | None = None) -> tuple[object, list[str]]:
+    reads: list[str] = []
+
+    def read(_source, info, **_arguments):
+        reads.append(info.field_name)
+        return "{}"
+
+    root = {name: (lambda info, name=name, **_: read(None, info)) for _, name, _, _ in READS}
+    return graphql_sync(SCHEMA, query, root, variable_values=variables), reads
+
+
+@pytest.mark.parametrize("field,column", (
+    ("semantic_resources", 0), ("semantic_traversal", 1), ("semantic_lens", 2),
+))
+def test_argument_table_matches_the_graphql_schema(field: str, column: int) -> None:
+    arguments = SCHEMA.query_type.fields[field].args
+    presence = {name: "required" if str(argument.type).endswith("!") else "optional"
+                for name, argument in arguments.items()}
+    assert presence == {name: row[column] for name, row in ARGUMENTS.items() if row[column] != "no"}
+
+
+@pytest.mark.parametrize("query,variables", (
+    ("{ semantic_resources }", None),
+    ("{ semantic_resources(page_size: 4, asset_ref: 1) }", None),
+    ('{ semantic_resources(page_size: "4") }', None),
+    ("query($n: Int!) { semantic_resources(page_size: $n) }", {}),
+    ("query($n: Int!) { semantic_resources(page_size: $n) }", {"n": "4"}),
+    ('{ semantic_lens(lens: "l", entry: {kind: "sites"}, direction: "both", page_size: 1) }', None),
+    ('{ semantic_lens(lens: "l", entry: {kind: "sites", x: "y"}, direction: "both", depth: 1, page_size: 1) }', None),
+    ("{ semantic_element_catalog(page_size: 1) }", None),
+))
+def test_malformed_graphql_request_fails_before_the_read_without_a_code(query: str, variables) -> None:
+    result, reads = execute(query, variables)
+    assert result.data is None and result.errors and reads == []
+    assert all("code" not in (error.extensions or {}) for error in result.errors)
+
+
+def test_documented_graphql_examples_reach_the_read() -> None:
+    queries = re.findall(r"```graphql\n(.*?)\n```", TEXT, re.S)
+    assert [execute(query)[1] for query in queries] == [["semantic_lens"], ["semantic_traversal"]]
+
+
+def test_code_promised_for_a_schema_error_is_rejected() -> None:
+    promised = TEXT.replace(
+        '"locations": [{"line": 1, "column": 2}]',
+        '"locations": [{"line": 1, "column": 2}], "extensions": {"code": "invalid_value"}', 1)
+    assert promised != TEXT
+    with pytest.raises(AssertionError):
+        validate(promised)
