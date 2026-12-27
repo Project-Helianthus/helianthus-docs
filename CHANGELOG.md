@@ -29,7 +29,9 @@
   the same listener. Four exemptions for earlier spellings are gone.
 - The machine-to-machine page gives the fixed document, the variables and the refusal
   codes of each request that the listener takes. The semantic graph page says that
-  GraphQL refuses a malformed request before the read runs, without a code. The Portal
+  GraphQL refuses a malformed request before the read runs, without a code, and that
+  the local endpoint converts a variable of another type. `api/mcp.md` says that an
+  `idempotency_key` of `invoke` holds for 30 seconds after a success. The Portal
   contract no longer calls the eBUS MCP contract stable: it is pre-stable until 1.0.
 - `README.md` names the published site and links the semantic contract. The links
   of `architecture/index.md` into `helianthus-docs-ebus` work again.

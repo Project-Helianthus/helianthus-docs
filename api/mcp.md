@@ -631,9 +631,15 @@ The methods belong to the instance node. The argument is one JSON object.
 
 `invoke` needs an explicit `intent` and a boolean `allow_dangerous`. `READ_ONLY`
 accepts only a known method that is classified as read-only. `MUTATE` needs
-`allow_dangerous: true` and a non-empty `idempotency_key`. The same change under the
-same key returns the earlier result without a second request on the bus; another
-change under that key is refused.
+`allow_dangerous: true` and a non-empty `idempotency_key`.
+
+The driver keeps a key while its call runs and for 30 seconds after the call
+succeeded. In that time the same change under the same key returns the earlier
+result without a second request on the bus, and another change under that key is
+refused with `CONFLICT`. After that time the key is free: the same call writes to
+the bus again. A call that fails, also with `TIMEOUT`, frees its key at once, although
+its request may have reached the device. A key therefore does not protect a late
+retry. When a response is lost, read the setting before you send the change again.
 
 The event streams `broadcast`, `zone_update`, `dhw_update`, `energy_update`,
 `boiler_status_update`, `radio_devices_update` and `explorer_scan_progress` are

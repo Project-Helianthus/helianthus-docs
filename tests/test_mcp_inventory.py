@@ -188,6 +188,37 @@ def test_fm5_contract_section_defers_availability_to_inventory():
     assert not re_search_pending(section)
 
 
+REPLAY_CLAUSES = (
+    "The driver keeps a key while its call runs and for 30 seconds after the call succeeded.",
+    "In that time the same change under the same key returns the earlier result without a second request on the bus",
+    "After that time the key is free: the same call writes to the bus again.",
+    "A call that fails, also with `TIMEOUT`, frees its key at once",
+    "When a response is lost, read the setting before you send the change again.",
+)
+
+
+def check_invoke_replay(document):
+    """Hold the page to the replay window of the eBUS driver (invokeReplayTTL)."""
+    section = document.split("### Methods of the eBUS driver", 1)[1].split("\n## ", 1)[0]
+    prose = " ".join(section.split())
+    for clause in REPLAY_CLAUSES:
+        assert clause in prose, f"missing replay clause: {clause}"
+    assert prose.count("returns the earlier result") == 1
+
+
+def test_invoke_replay_is_promised_only_for_its_window():
+    check_invoke_replay((ROOT / "api/mcp.md").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("clause", REPLAY_CLAUSES)
+def test_missing_invoke_replay_limit_is_rejected(clause):
+    prose = " ".join((ROOT / "api/mcp.md").read_text(encoding="utf-8").split())
+    changed = prose.replace(clause, "", 1)
+    assert changed != prose
+    with pytest.raises(AssertionError):
+        check_invoke_replay(changed)
+
+
 def re_search_pending(section):
     import re
     return re.search(r"pending|not part of the implemented|until a gateway", section, re.I)

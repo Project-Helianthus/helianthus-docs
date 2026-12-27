@@ -177,8 +177,8 @@ GraphQL gives it as `errors[].extensions.code` when the read itself refuses the
 request.
 
 GraphQL checks the request against the schema before the read runs. An unknown
-argument or input member, a missing required argument and a value of another type fail
-there. Such an answer has `data: null` and errors without `extensions.code`, so a client
+argument or input member, a missing required argument and a literal of another type
+fail there. Such an answer has `data: null` and errors without `extensions.code`, so a client
 must not wait for `invalid_value`. For example, a listing without `page_size` answers:
 
 ```json
@@ -192,6 +192,13 @@ must not wait for `invalid_value`. For example, a listing without `page_size` an
   ]
 }
 ```
+
+The value of a variable is not checked as strictly. The local `/graphql` endpoint
+converts it to the declared type, and the read runs with the converted value. For an
+`Int!` variable, `"4"` is read as 4, `4.7` as 4 and `true` as 1. For a `String`
+variable, `5` is read as `"5"`. Only a value that cannot be converted, such as `"x"`
+for an `Int!`, fails before the read. A client must not rely on a refusal of a
+variable of another type.
 
 | Identifier | Cause |
 | --- | --- |

@@ -19,6 +19,7 @@ The fields, and the gateway or SemReg change that the case stands for:
 - bounds: page size, depth, fan-out, resources, relations, frontier, cut members
 - error identifiers: a renamed or missing identifier
 - malformed GraphQL requests: a code promised where the schema check refuses first
+- GraphQL variables: a refusal promised where the gateway converts the value
 - authority: a result that grants a command
 - example identifiers: an installation identity in place of a pseudonym
 """
@@ -27,8 +28,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+from unittest.mock import patch
 
-from graphql import build_schema, graphql_sync
+from graphql import GraphQLError, GraphQLInt, GraphQLString, build_schema, graphql_sync
 from markdown_it import MarkdownIt
 import pytest
 
@@ -115,8 +117,13 @@ CLAUSES = (
     "Beyond a bound the read is refused with `bounds_exceeded`.",
     "GraphQL gives it as `errors[].extensions.code` when the read itself refuses the request.",
     "GraphQL checks the request against the schema before the read runs.",
-    "An unknown argument or input member, a missing required argument and a value of another type fail there.",
+    "An unknown argument or input member, a missing required argument and a literal of another type fail there.",
     "Such an answer has `data: null` and errors without `extensions.code`, so a client must not wait for `invalid_value`.",
+    "The local `/graphql` endpoint converts it to the declared type, and the read runs with the converted value.",
+    "For an `Int!` variable, `\"4\"` is read as 4, `4.7` as 4 and `true` as 1.",
+    "For a `String` variable, `5` is read as `\"5\"`.",
+    "Only a value that cannot be converted, such as `\"x\"` for an `Int!`, fails before the read.",
+    "A client must not rely on a refusal of a variable of another type.",
     "MCP only: an argument is unknown or has another type, or `page_size` is absent",
     "The two GraphQL examples are for the local `/graphql` endpoint.",
     "It grants no command (LRS-5). A change of a setting goes to the owner of the setting:",
@@ -292,15 +299,45 @@ type Query {
 """)
 
 
+def gateway_int(value: object) -> int:
+    """Convert a variable as coerceInt of the gateway's graphql-go does.
+
+    graphql-core refuses such a value, so its own rule would prove a refusal that
+    the gateway does not make. Literals follow the same rule in both libraries.
+    """
+    if isinstance(value, (bool, int, float, str)):
+        try:
+            number = float(value)
+        except ValueError:
+            number = float("nan")
+        if -2**31 <= number <= 2**31 - 1:
+            return int(number)
+    raise GraphQLError(f'Expected type "Int", found "{value}".')
+
+
+def gateway_string(value: object) -> str:
+    """Convert a scalar variable as coerceString of graphql-go does."""
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def execute_with_arguments(query: str, variables: dict | None = None) -> tuple[object, list[tuple[str, dict]]]:
+    reads: list[tuple[str, dict]] = []
+
+    def resolver(name: str):
+        def read(_info, **arguments):
+            reads.append((name, arguments))
+            return "{}"
+        return read
+
+    root = {name: resolver(name) for _, name, _, _ in READS}
+    with patch.object(GraphQLInt, "parse_value", gateway_int), \
+            patch.object(GraphQLString, "parse_value", gateway_string):
+        return graphql_sync(SCHEMA, query, root, variable_values=variables), reads
+
+
 def execute(query: str, variables: dict | None = None) -> tuple[object, list[str]]:
-    reads: list[str] = []
-
-    def read(_source, info, **_arguments):
-        reads.append(info.field_name)
-        return "{}"
-
-    root = {name: (lambda info, name=name, **_: read(None, info)) for _, name, _, _ in READS}
-    return graphql_sync(SCHEMA, query, root, variable_values=variables), reads
+    result, reads = execute_with_arguments(query, variables)
+    return result, [name for name, _ in reads]
 
 
 @pytest.mark.parametrize("field,column", (
@@ -318,7 +355,9 @@ def test_argument_table_matches_the_graphql_schema(field: str, column: int) -> N
     ("{ semantic_resources(page_size: 4, asset_ref: 1) }", None),
     ('{ semantic_resources(page_size: "4") }', None),
     ("query($n: Int!) { semantic_resources(page_size: $n) }", {}),
-    ("query($n: Int!) { semantic_resources(page_size: $n) }", {"n": "4"}),
+    ("query($n: Int!) { semantic_resources(page_size: $n) }", {"n": None}),
+    ("query($n: Int!) { semantic_resources(page_size: $n) }", {"n": "x"}),
+    ("query($n: Int!) { semantic_resources(page_size: $n) }", {"n": [4]}),
     ('{ semantic_lens(lens: "l", entry: {kind: "sites"}, direction: "both", page_size: 1) }', None),
     ('{ semantic_lens(lens: "l", entry: {kind: "sites", x: "y"}, direction: "both", depth: 1, page_size: 1) }', None),
     ("{ semantic_element_catalog(page_size: 1) }", None),
@@ -328,6 +367,28 @@ def test_malformed_graphql_request_fails_before_the_read_without_a_code(query: s
     result, reads = execute(query, variables)
     assert result.data is None and result.errors and reads == []
     assert all("code" not in (error.extensions or {}) for error in result.errors)
+
+
+# Outcomes of graphql-go for the same requests.
+@pytest.mark.parametrize("declared,argument,value,converted", (
+    ("Int!", "page_size", "4", 4),
+    ("Int!", "page_size", 4.7, 4),
+    ("Int!", "page_size", True, 1),
+    ("String", "kind", 5, "5"),
+))
+def test_variable_of_another_type_is_converted_and_reaches_the_read(declared, argument, value, converted) -> None:
+    size = "" if argument == "page_size" else "page_size: 1, "
+    query = f"query($v: {declared}) {{ semantic_resources({size}{argument}: $v) }}"
+    result, reads = execute_with_arguments(query, {"v": value})
+    assert not result.errors
+    assert [(name, arguments[argument]) for name, arguments in reads] == [("semantic_resources", converted)]
+
+
+def test_refusal_promised_for_every_value_of_another_type_is_rejected() -> None:
+    promised = TEXT.replace("a literal of another type", "a value of another type", 1)
+    assert promised != TEXT
+    with pytest.raises(AssertionError):
+        validate(promised)
 
 
 def test_cut_identifier_is_promised_only_for_the_reads_that_take_one() -> None:
