@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- The pages describe the gateway as it runs today. `api/mcp.md` lists the 16 MCP
+  tools: four generic driver tools, five semantic reads, six runtime tools and one
+  tool that only a test registers. `api/graphql.md` describes the driver namespaces and lists
+  every record of the eBUS view with its units. `api/semantic-graph-read.md` is new
+  and describes the four reads of the SemReg graph. `api/portal.md` describes the
+  navigation from lenses and planes, one domain entry per pack, and the pages that
+  drivers describe.
+- `architecture/driver-host-composition.md` is new: what a driver implements, how
+  the gateway composes its drivers, and the hook surfaces. The hook pages say that
+  the host admits `mcp`, `setup`, `portal`, `semantic` and `evidence`, and describe
+  the Matter and eeBUS outputs.
+- `api/semantic-snapshot-read.md` says where asset identifiers come from, that one
+  request takes 1 to 32 of them and lists none, and uses the units and dimensions of
+  the registry.
+- The checks of these pages use the names and values that the merged gateway and eBUS
+  driver serve. The inventory fixture is the registration inventory of the gateway.
+  The pages name three open differences between the driver and an accepted contract:
+  the label of the second verification state, the empty function module verdict and
+  the default of the function module mode.
+- The Portal contract for the service data of an eBUS device names the eight methods as
+  the eBUS driver serves them, from `vaillant_capabilities` to
+  `vaillant_live_monitor_session`, and says that `ebusreg_call` sends them. The
+  machine-to-machine page names the root fields `semantic_pv_current`,
+  `semantic_storage_current` and `semantic_evse_current` and the four graph reads of
+  the same listener. Four exemptions for earlier spellings are gone.
+- The machine-to-machine page gives the fixed document, the variables and the refusal
+  codes of each request that the listener takes. The semantic graph page says that
+  GraphQL refuses a malformed request before the read runs, without a code, and that
+  the local endpoint converts a variable of another type. `api/mcp.md` says that an
+  `idempotency_key` of `invoke` holds for 30 seconds after a success and is lost when
+  the driver instance restarts. The machine-to-machine page says that the listener
+  serves graph reads from the newest cut only. The Portal
+  contract no longer calls the eBUS MCP contract stable: it is pre-stable until 1.0.
+- `README.md` names the published site and links the semantic contract. The links
+  of `architecture/index.md` into `helianthus-docs-ebus` work again.
+
 - The metrics validator and the naming inventory fixture take the metric names
   of the `helianthus-docs-ebus` metrics page: 19 thermal and infrastructure
   families drop the unit from the name and carry it in the constant label

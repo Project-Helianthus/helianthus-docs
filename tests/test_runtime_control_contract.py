@@ -692,7 +692,7 @@ def test_runtime_control_contract_g5_subsections_stay_under_owner(subsection) ->
 def test_runtime_control_contract_lifecycle_implementation_status() -> None:
     opening = checker.normalize(DOCUMENTS[checker.LIFECYCLE].split("\n## ", 1)[0])
     assert "A5 is implemented as an internal service for lifecycle-only `ebus.primary` only" in opening
-    assert "The first external ordinary-MCP contract below is pending gateway PR 2." in opening
+    assert "The first external ordinary-MCP contract below is implemented by gateway PR 2." in opening
     assert "This page claims no hardware validation or universal provider SPI." in opening
 
 
@@ -700,8 +700,8 @@ def test_runtime_control_contract_lifecycle_implementation_status() -> None:
     ("A5 is implemented as an internal service for `ebus.primary` only",
      "A5 is not implemented as an internal service"),
     ("not a\nuniversal provider SPI", "a universal provider SPI"),
-    ("the external ordinary-MCP slice remains pending",
-     "the external ordinary-MCP slice has shipped"),
+    ("the external ordinary-MCP slice is implemented",
+     "the external ordinary-MCP slice remains pending"),
 ])
 def test_runtime_control_contract_rejects_lifecycle_status_drift(before, after) -> None:
     documents = dict(DOCUMENTS)

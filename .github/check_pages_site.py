@@ -15,7 +15,7 @@ SOURCE_LINK = (
 )
 CODE_LINK = (
     "https://github.com/Project-Helianthus/helianthus-gateway/blob/main/"
-    "mcp/modbus_v1.go"
+    "internal/semanticview/view.go"
 )
 FORBIDDEN_PARTS = {
     "author-evidence",

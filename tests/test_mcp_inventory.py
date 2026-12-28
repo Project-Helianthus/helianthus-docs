@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -59,6 +60,23 @@ def pair(request):
 def test_accept_complete_inventory(pair):
     inventory, document = pair
     assert checker.validate(inventory, document) == len(inventory["tools"])
+
+
+def test_shared_envelope_documents_lifecycle_revision_conflict_data():
+    document = (ROOT / "api/mcp.md").read_text(encoding="utf-8")
+    shared = document.split("### Shared request and envelope rules\n", 1)[1].split("\n## ", 1)[0]
+    row, = (line for line in shared.splitlines() if line.startswith("| `data` |"))
+    assert "Refusals carry `null` except for a lifecycle mutation refused with `REVISION_CONFLICT`." in row
+    assert "Its `data` contains only the current `desired_state` and `desired_revision`." in row
+    assert "The tool result of a refused call is marked as an error." in shared
+
+    example = re.search(
+        r"`data` can be `([^`]+)`\s+when `error.code` is `REVISION_CONFLICT`", shared,
+    )
+    assert example is not None
+    assert json.loads(example[1], object_pairs_hook=checker.no_duplicate_members) == {
+        "desired_state": "RUNNING", "desired_revision": "8",
+    }
 
 
 @pytest.mark.parametrize(("field", "replacement"), [
@@ -186,6 +204,41 @@ def test_fm5_contract_section_defers_availability_to_inventory():
     section = text.split("### Post-M9 FM5 Contract", 1)[1].split("\n### ", 1)[0].split("\n## ", 1)[0]
     assert "checked\nregistration inventory" in section
     assert not re_search_pending(section)
+
+
+REPLAY_CLAUSES = (
+    "The driver keeps a key while its call runs and for 30 seconds after the call succeeded.",
+    "In that time the same change under the same key returns the earlier result without a second request on the bus",
+    "After that time the key is free: the same call writes to the bus again.",
+    "A call that fails, also with `TIMEOUT`, frees its key at once",
+    "The keys are in the memory of the running driver instance only.",
+    "A restart of the instance or of the gateway frees every key, also within the 30 seconds: "
+    "the same call then writes to the bus again.",
+    "A key therefore does not protect a late retry or a retry after a restart.",
+    "When a response is lost, read the setting before you send the change again.",
+)
+
+
+def check_invoke_replay(document):
+    """Hold the page to the replay window of the eBUS driver (invokeReplayTTL)."""
+    section = document.split("### Methods of the eBUS driver", 1)[1].split("\n## ", 1)[0]
+    prose = " ".join(section.split())
+    for clause in REPLAY_CLAUSES:
+        assert clause in prose, f"missing replay clause: {clause}"
+    assert prose.count("returns the earlier result") == 1
+
+
+def test_invoke_replay_is_promised_only_for_its_window():
+    check_invoke_replay((ROOT / "api/mcp.md").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("clause", REPLAY_CLAUSES)
+def test_missing_invoke_replay_limit_is_rejected(clause):
+    prose = " ".join((ROOT / "api/mcp.md").read_text(encoding="utf-8").split())
+    changed = prose.replace(clause, "", 1)
+    assert changed != prose
+    with pytest.raises(AssertionError):
+        check_invoke_replay(changed)
 
 
 def re_search_pending(section):

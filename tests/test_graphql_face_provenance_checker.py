@@ -42,6 +42,17 @@ def test_accepts_current_independent_label_contract() -> None:
     CHECKER.validate_mcp_text(mcp_text())
 
 
+def test_device_lookup_response_shapes() -> None:
+    graphql = (ROOT / "api/graphql.md").read_text(encoding="utf-8")
+    view = graphql.split("### The eBUS view\n", 1)[1].split("\n### ", 1)[0]
+    assert "returns one `ebusreg_device` or `null` for an unknown address" in " ".join(view.split())
+    assert "MCP `query.device` is an object with one record per address" in " ".join(view.split())
+
+    values = mcp_text().split("### Values of the eBUS driver\n", 1)[1].split("\n### ", 1)[0]
+    assert ("For `query.device`, decode `value.Encoded` as a JSON object with one record per address."
+            in " ".join(values.split()))
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     (
@@ -66,7 +77,7 @@ def test_accepts_current_independent_label_contract() -> None:
         ("`device(address:)` returns `null` for an unknown address.", "Unknown lookup behavior is unspecified."),
         ("both\nfields resolve to GraphQL `null`", "both fields resolve to empty strings"),
         ("A slotless entry remains visible through\n`devices` and `device(address:)`", "A slotless entry is excluded."),
-        ("This matches MCP, which omits both\nsnake-case provenance members for the same slotless condition.", "MCP behavior is unrelated."),
+        ("This matches MCP, where both\nsnake-case provenance members are `null` for the same slotless condition.", "MCP behavior is unrelated."),
         ("The current gateway schema exposes", "The future gateway schema will expose"),
         (CHECKER.GATEWAY_REVIEWED_HEAD, "0" * 40),
         (CHECKER.GATEWAY_REVIEWED_MERGE_TREE, "1" * 40),
@@ -188,7 +199,7 @@ def test_rejects_current_schema_hidden_in_html_comment(scope: str) -> None:
     doc, atr = texts()
     if scope == "block":
         current = CHECKER._current_types_section(doc)
-        match = re.search(r"^type device \{\n.*?^\}\n", current, re.M | re.S)
+        match = re.search(r"^type ebusreg_device \{\n.*?^\}\n", current, re.M | re.S)
         assert match is not None
         hidden = match.group(0)
     else:
@@ -211,7 +222,7 @@ This extension is pending gateway #939/#940 implementation and is not present
 in the current gateway schema. The future camel-case fields are exactly:
 
 ```graphql
-extend type device {
+extend type ebusreg_device {
   discovery_source: String
   verification_state: String
 }
@@ -286,13 +297,13 @@ def test_rejects_stale_gateway_sentence_after_whitespace_reflow(stale: str) -> N
 
 def test_accepts_unrelated_device_extension() -> None:
     doc, atr = texts()
-    CHECKER.validate_text(doc + "\nextend type device { firmwareLabel: String }\n", atr)
+    CHECKER.validate_text(doc + "\nextend type ebusreg_device { firmwareLabel: String }\n", atr)
 
 
 def test_accepts_directive_only_device_extension_before_other_definition() -> None:
     doc, atr = texts()
     CHECKER.validate_text(
-        doc + "\nextend type device @tag\ntype Other { discovery_source: String }\n",
+        doc + "\nextend type ebusreg_device @tag\ntype Other { discovery_source: String }\n",
         atr,
     )
 
@@ -300,7 +311,7 @@ def test_accepts_directive_only_device_extension_before_other_definition() -> No
 def test_accepts_directive_only_device_extension_before_query_definition() -> None:
     doc, atr = texts()
     CHECKER.validate_text(
-        doc + "\nextend type device @tag\nquery Q { discovery_source(format: true) }\n",
+        doc + "\nextend type ebusreg_device @tag\nquery Q { discovery_source(format: true) }\n",
         atr,
     )
 
@@ -316,7 +327,7 @@ def test_accepts_directive_only_device_extension_before_query_definition() -> No
 )
 def test_directive_only_device_extension_stops_at_any_following_definition(following: str) -> None:
     doc, atr = texts()
-    CHECKER.validate_text(doc + "\nextend type device @tag " + following + "\n", atr)
+    CHECKER.validate_text(doc + "\nextend type ebusreg_device @tag " + following + "\n", atr)
 
 
 def test_accepts_same_field_name_on_unrelated_type() -> None:
@@ -327,7 +338,7 @@ def test_accepts_same_field_name_on_unrelated_type() -> None:
 def test_rejects_device_definition_moved_out_of_current_types() -> None:
     doc, atr = texts()
     current = CHECKER._current_types_section(doc)
-    match = re.search(r"^type device \{\n.*?^\}\n", current, re.M | re.S)
+    match = re.search(r"^type ebusreg_device \{\n.*?^\}\n", current, re.M | re.S)
     assert match is not None
     device = match.group(0)
     moved = doc.replace(device, "", 1) + "\n### Historical device example\n\n```graphql\n" + device + "```\n"
@@ -339,7 +350,7 @@ def test_rejects_duplicate_device_definition_in_current_types() -> None:
     doc, atr = texts()
     fence = doc.index("```graphql\n", doc.index("### Types (Current)"))
     close = doc.index("```\n", fence + len("```graphql\n"))
-    duplicate = "\ntype device {\n  discovery_source: String!\n}\n"
+    duplicate = "\ntype ebusreg_device {\n  discovery_source: String!\n}\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc[:close] + duplicate + doc[close:], atr)
 
@@ -347,12 +358,12 @@ def test_rejects_duplicate_device_definition_in_current_types() -> None:
 @pytest.mark.parametrize(
     "declaration",
     (
-        "type device implements Node { discovery_source: String! }",
-        "type device @key(fields: \"address\") { verification_state: String! }",
-        "type\n  device { firmwareLabel: String }",
-        "type # ignored GraphQL comment\n device { firmwareLabel: String }",
-        "type, device { firmwareLabel: String }",
-        "type\ufeffdevice { firmwareLabel: String }",
+        "type ebusreg_device implements Node { discovery_source: String! }",
+        "type ebusreg_device @key(fields: \"address\") { verification_state: String! }",
+        "type\n  ebusreg_device { firmwareLabel: String }",
+        "type # ignored GraphQL comment\n ebusreg_device { firmwareLabel: String }",
+        "type, ebusreg_device { firmwareLabel: String }",
+        "type\ufeffebusreg_device { firmwareLabel: String }",
     ),
 )
 def test_rejects_decorated_duplicate_device_definition(declaration: str) -> None:
@@ -372,7 +383,7 @@ def test_rejects_duplicate_current_types_heading() -> None:
 def test_rejects_device_moved_below_higher_level_heading() -> None:
     doc, atr = texts()
     current = CHECKER._current_types_section(doc)
-    match = re.search(r"^type device \{\n.*?^\}\n", current, re.M | re.S)
+    match = re.search(r"^type ebusreg_device \{\n.*?^\}\n", current, re.M | re.S)
     assert match is not None
     device = match.group(0)
     moved = doc.replace(device, "", 1)
@@ -403,12 +414,12 @@ def test_rejects_whitespace_equivalent_duplicate_fields(duplicate: str) -> None:
 @pytest.mark.parametrize(
     "extension",
     (
-        "extend type device { discovery_source(format: Boolean): String! }",
-        "extend type device implements Node { discovery_source(format: Boolean): String! }",
-        "extend type device @key(fields: \"address\") { verification_state: String! }",
-        "extend type # ignored GraphQL comment\n device { discovery_source # ignored\n : String! }",
-        "extend, type, device { discovery_source: String! }",
-        "extend\ufefftype\ufeffdevice { discovery_source: String! }",
+        "extend type ebusreg_device { discovery_source(format: Boolean): String! }",
+        "extend type ebusreg_device implements Node { discovery_source(format: Boolean): String! }",
+        "extend type ebusreg_device @key(fields: \"address\") { verification_state: String! }",
+        "extend type # ignored GraphQL comment\n ebusreg_device { discovery_source # ignored\n : String! }",
+        "extend, type, ebusreg_device { discovery_source: String! }",
+        "extend\ufefftype\ufeffebusreg_device { discovery_source: String! }",
     ),
 )
 def test_rejects_argument_bearing_provenance_extension(extension: str) -> None:
@@ -420,33 +431,33 @@ def test_rejects_argument_bearing_provenance_extension(extension: str) -> None:
 @pytest.mark.parametrize(
     "entry",
     (
-        "  - `ebus_v1_registry_devices_get`",
-        "   - `ebus_v1_registry_devices_get`",
-        "  * `ebus_v1_registry_devices_get`",
-        "  - `ebus_v1_registry_devices_get` (duplicate)",
+        "  - `query.device`",
+        "   - `query.device`",
+        "  * `query.device`",
+        "  - `query.device` (duplicate)",
     ),
 )
 def test_rejects_duplicate_mcp_devices_get_entry(entry: str) -> None:
-    marker = "  - `ebus_v1_registry_devices_get`\n"
+    marker = "  - `query.device`\n"
     text = mcp_text().replace(marker, marker + entry + "\n", 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(text)
 
 
-@pytest.mark.parametrize("replacement", ("", "  - `ebus.v1.registry.devices.scan`\n"))
+@pytest.mark.parametrize("replacement", ("", "  - `query.device_scan`\n"))
 def test_requires_exactly_one_mcp_devices_list_entry(replacement: str) -> None:
-    marker = "  - `ebus_v1_registry_devices_list`\n"
+    marker = "  - `query.devices`\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mcp_text().replace(marker, replacement, 1))
 
 
 def test_accepts_non_inventory_mcp_tool_reference() -> None:
-    CHECKER.validate_mcp_text(mcp_text() + "\nSee `ebus_v1_registry_devices_get` for the current tool.\n")
+    CHECKER.validate_mcp_text(mcp_text() + "\nSee `query.device` for the current tool.\n")
 
 
 def test_accepts_fenced_non_inventory_mcp_example() -> None:
     CHECKER.validate_mcp_text(
-        mcp_text() + "\n```text\n- `ebus_v1_registry_devices_get`\n```\n"
+        mcp_text() + "\n```text\n- `query.device`\n```\n"
     )
 
 
@@ -455,7 +466,7 @@ def test_accepts_indented_non_inventory_mcp_example() -> None:
     CHECKER.validate_mcp_text(
         mcp_text().replace(
             heading,
-            heading + "\n    - `ebus_v1_registry_devices_get`\n",
+            heading + "\n    - `query.device`\n",
             1,
         )
     )
@@ -463,13 +474,13 @@ def test_accepts_indented_non_inventory_mcp_example() -> None:
 
 @pytest.mark.parametrize("marker", ("*", "+", "1."))
 def test_mcp_section_stops_at_supported_sibling_markers(marker: str) -> None:
-    sibling = "  - `ebus_v1_registry_planes_list`"
+    sibling = "  - `query.vaillant_regulator_capability`"
     text = mcp_text().replace(
         sibling,
-        f"  {marker} `ebus_v1_registry_planes_list`",
+        f"  {marker} `query.vaillant_regulator_capability`",
         1,
     )
-    assert "ebus_v1_registry_planes_list" not in CHECKER._mcp_device_section(text)
+    assert "query.vaillant_regulator_capability" not in CHECKER._mcp_device_section(text)
 
 
 @pytest.mark.parametrize(
@@ -533,7 +544,7 @@ def test_rejects_wrong_mcp_runtime_or_dependency_pin(pin: str, alternative: str)
 
 def test_ignores_historical_device_outside_current_sdl_fence() -> None:
     doc, atr = texts()
-    historical = '\n## Historical SDL\n\n```graphql\ntype device { discovery_source: String! verification_state: String! }\n```\n'
+    historical = '\n## Historical SDL\n\n```graphql\ntype ebusreg_device { discovery_source: String! verification_state: String! }\n```\n'
     CHECKER.validate_text(doc + historical, atr)
 
 
@@ -546,7 +557,7 @@ def test_rejects_four_space_fence_closer() -> None:
 
 def test_mcp_section_stops_at_column_zero_parent() -> None:
     text = mcp_text()
-    marker = '  - `ebus_v1_registry_devices_get`\n'
+    marker = '  - `query.device`\n'
     text = text.replace(marker, marker + '- unrelated parent\n', 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(text)
@@ -554,7 +565,7 @@ def test_mcp_section_stops_at_column_zero_parent() -> None:
 
 def test_mcp_section_stops_at_three_space_sibling() -> None:
     text = mcp_text()
-    marker = '  - `ebus_v1_registry_devices_get`\n'
+    marker = '  - `query.device`\n'
     text = text.replace(marker, marker + '   - unrelated sibling\n', 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(text)
@@ -568,7 +579,7 @@ def test_rejects_mixed_fence_delimiter_closer() -> None:
 
 def test_ignores_illustrative_fenced_device_schema_outside_current_schema() -> None:
     doc, atr = texts()
-    illustrative = '\n## Example\n\n```graphql\nextend type device { discovery_source: String! verification_state: String! }\n```\n'
+    illustrative = '\n## Example\n\n```graphql\nextend type ebusreg_device { discovery_source: String! verification_state: String! }\n```\n'
     CHECKER.validate_text(doc + illustrative, atr)
 
 def test_rejects_device_outside_current_graphql_fence() -> None:
@@ -576,7 +587,7 @@ def test_rejects_device_outside_current_graphql_fence() -> None:
     marker = '```graphql\n'
     start = doc.index(marker, doc.index('### Types (Current)'))
     close = doc.index('```\n', start + len(marker))
-    device_start = doc.index('type device', start)
+    device_start = doc.index('type ebusreg_device', start)
     moved = doc[:device_start] + '```\n' + doc[device_start:close] + '```graphql\n' + doc[close:]
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(moved, atr)
@@ -590,7 +601,7 @@ def test_accepts_homogeneous_fence_with_info_string() -> None:
 def test_ignores_non_graphql_fence_inside_current_types() -> None:
     doc, atr = texts()
     boundary = '\n### Current Device Face Discovery Provenance'
-    example = '\n```text\ntype device { discovery_source: String! }\n```\n'
+    example = '\n```text\ntype ebusreg_device { discovery_source: String! }\n```\n'
     CHECKER.validate_text(doc.replace(boundary, example + boundary, 1), atr)
 
 
@@ -598,7 +609,7 @@ def test_ignores_non_graphql_fence_inside_current_types() -> None:
 def test_rejects_non_graphql_device_token_separator(separator: str) -> None:
     doc, atr = texts()
     with pytest.raises(CHECKER.CheckError):
-        CHECKER.validate_text(doc.replace("type device {", "type" + separator + "device {", 1), atr)
+        CHECKER.validate_text(doc.replace("type ebusreg_device {", "type" + separator + "ebusreg_device {", 1), atr)
 
 
 def test_rejects_html_comment_syntax_inside_current_sdl() -> None:
@@ -662,22 +673,22 @@ def test_accepts_legal_trailing_directive_after_nullable_field() -> None:
 @pytest.mark.parametrize(
     "header",
     (
-        "type device garbage {",
-        "type device implements {",
+        "type ebusreg_device garbage {",
+        "type ebusreg_device implements {",
     ),
 )
 def test_rejects_malformed_current_device_header(header: str) -> None:
     doc, atr = texts()
     with pytest.raises(CHECKER.CheckError):
-        CHECKER.validate_text(doc.replace("type device {", header, 1), atr)
+        CHECKER.validate_text(doc.replace("type ebusreg_device {", header, 1), atr)
 
 
 def test_accepts_legal_current_device_header_modifiers() -> None:
     doc, atr = texts()
     CHECKER.validate_text(
         doc.replace(
-            "type device {",
-            'type device implements Node @key(fields: "address") {',
+            "type ebusreg_device {",
+            'type ebusreg_device implements Node @key(fields: "address") {',
             1,
         ),
         atr,
@@ -714,13 +725,13 @@ def test_rejects_indented_duplicate_atx_headings(indent: str) -> None:
 def test_rejects_invalid_tokens_after_current_device_definition() -> None:
     doc, atr = texts()
     with pytest.raises(CHECKER.CheckError):
-        CHECKER.validate_text(doc.replace("}\n\ntype plane", "}\ngarbage\n\ntype plane", 1), atr)
+        CHECKER.validate_text(doc.replace("}\n\ntype ebusreg_plane", "}\ngarbage\n\ntype ebusreg_plane", 1), atr)
 
 
 def test_setext_heading_ends_current_types_section() -> None:
     doc, atr = texts()
     current = CHECKER._current_types_section(doc)
-    match = re.search(r"^type device \{\n.*?^\}\n", current, re.M | re.S)
+    match = re.search(r"^type ebusreg_device \{\n.*?^\}\n", current, re.M | re.S)
     assert match is not None
     moved = doc.replace(match.group(0), "Historical schema\n---\n" + match.group(0), 1)
     with pytest.raises(CHECKER.CheckError):
@@ -742,7 +753,7 @@ def test_setext_heading_ends_provenance_section() -> None:
 def test_ignores_indented_historical_device_examples(indent: str) -> None:
     doc, atr = texts()
     CHECKER.validate_text(
-        doc + "\n" + indent + "extend type device { discovery_source: String }\n",
+        doc + "\n" + indent + "extend type ebusreg_device { discovery_source: String }\n",
         atr,
     )
 
@@ -758,8 +769,8 @@ def test_rejects_provenance_section_hidden_in_raw_html_block() -> None:
 @pytest.mark.parametrize(
     "visible_html",
     (
-        "<div>extend type device { discovery&#83;ource: String! }</div>",
-        "<div>extend type device { discovery_source&colon; String! }</div>",
+        "<div>extend type ebusreg_device { discovery&#83;ource: String! }</div>",
+        "<div>extend type ebusreg_device { discovery_source&colon; String! }</div>",
         "<div>Pending gateway #939/#940 implementation</div>",
     ),
 )
@@ -779,14 +790,14 @@ def test_rejects_raw_html_stale_mcp_rule_anywhere() -> None:
 def test_ignores_inline_code_device_example() -> None:
     doc, atr = texts()
     CHECKER.validate_text(
-        doc + "\n`extend type device { discovery_source: String }`\n",
+        doc + "\n`extend type ebusreg_device { discovery_source: String }`\n",
         atr,
     )
 
 
 def test_rejects_device_extension_in_image_alt_text() -> None:
     doc, atr = texts()
-    alt_declaration = "![extend type device { discovery_source: String! }](missing.png)"
+    alt_declaration = "![extend type ebusreg_device { discovery_source: String! }](missing.png)"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + "\n" + alt_declaration + "\n", atr)
 
@@ -816,22 +827,22 @@ def test_rejects_mcp_contract_wrapped_in_fence() -> None:
         CHECKER.validate_mcp_text(text.replace(section, fenced, 1))
 
 
-def test_rejects_devices_get_moved_under_legacy_aliases() -> None:
+def test_rejects_devices_get_moved_under_the_setting_methods() -> None:
     text = mcp_text()
     section = CHECKER._mcp_device_section(text)
     moved = text.replace(section, "", 1).replace(
-        "- Legacy aliases\n",
-        "- Legacy aliases\n" + section,
+        "- Setting methods of the namespace `ebusreg`\n",
+        "- Setting methods of the namespace `ebusreg`\n" + section,
         1,
     )
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(moved)
 
 
-def test_rejects_devices_get_duplicated_under_legacy_aliases() -> None:
+def test_rejects_devices_get_duplicated_under_the_setting_methods() -> None:
     text = mcp_text()
-    duplicate = "  - `ebus_v1_registry_devices_get`\n"
-    mutated = text.replace("- Legacy aliases\n", "- Legacy aliases\n" + duplicate, 1)
+    duplicate = "  - `query.device`\n"
+    mutated = text.replace("- Setting methods of the namespace `ebusreg`\n", "- Setting methods of the namespace `ebusreg`\n" + duplicate, 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
@@ -845,10 +856,10 @@ def test_rejects_duplicate_contract_heading_after_inline_comment_literal() -> No
 
 def test_rejects_four_space_core_devices_get_duplicate() -> None:
     text = mcp_text()
-    duplicate = "    - `ebus_v1_registry_devices_get`\n"
+    duplicate = "    - `query.device`\n"
     mutated = text.replace(
-        "- Core stable (`ebus_v1_*`)\n",
-        "- Core stable (`ebus_v1_*`)\n" + duplicate,
+        "- Device values of the namespace `ebusreg`\n",
+        "- Device values of the namespace `ebusreg`\n" + duplicate,
         1,
     )
     with pytest.raises(CHECKER.CheckError):
@@ -857,20 +868,20 @@ def test_rejects_four_space_core_devices_get_duplicate() -> None:
 
 def test_rejects_annotated_core_devices_get_duplicate() -> None:
     text = mcp_text()
-    duplicate = "  - `ebus_v1_registry_devices_get` (deprecated)\n"
+    duplicate = "  - `query.device` (deprecated)\n"
     mutated = text.replace(
-        "  - `ebus_v1_registry_planes_list`\n",
-        "  - `ebus_v1_registry_planes_list`\n" + duplicate,
+        "  - `query.vaillant_regulator_capability`\n",
+        "  - `query.vaillant_regulator_capability`\n" + duplicate,
         1,
     )
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
 
-def test_rejects_formatted_devices_get_duplicate_under_legacy_aliases() -> None:
+def test_rejects_formatted_devices_get_duplicate_under_the_setting_methods() -> None:
     text = mcp_text()
-    duplicate = "  - **`ebus_v1_registry_devices_get`**\n"
-    mutated = text.replace("- Legacy aliases\n", "- Legacy aliases\n" + duplicate, 1)
+    duplicate = "  - **`query.device`**\n"
+    mutated = text.replace("- Setting methods of the namespace `ebusreg`\n", "- Setting methods of the namespace `ebusreg`\n" + duplicate, 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
@@ -878,14 +889,14 @@ def test_rejects_formatted_devices_get_duplicate_under_legacy_aliases() -> None:
 @pytest.mark.parametrize(
     "tool",
     (
-        "ebus_v1_registry_devices_get",
-        "ebus_v1_registry_devices_list",
+        "query.device",
+        "query.devices",
     ),
 )
-def test_rejects_prefixed_device_tool_duplicate_under_legacy_aliases(tool: str) -> None:
+def test_rejects_prefixed_device_tool_duplicate_under_the_setting_methods(tool: str) -> None:
     text = mcp_text()
     duplicate = f"  - Deprecated: `{tool}`\n"
-    mutated = text.replace("- Legacy aliases\n", "- Legacy aliases\n" + duplicate, 1)
+    mutated = text.replace("- Setting methods of the namespace `ebusreg`\n", "- Setting methods of the namespace `ebusreg`\n" + duplicate, 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
@@ -893,14 +904,14 @@ def test_rejects_prefixed_device_tool_duplicate_under_legacy_aliases(tool: str) 
 @pytest.mark.parametrize(
     "tool",
     (
-        "ebus_v1_registry_devices_get",
-        "ebus_v1_registry_devices_list",
+        "query.device",
+        "query.devices",
     ),
 )
-def test_rejects_plain_device_tool_duplicate_under_legacy_aliases(tool: str) -> None:
+def test_rejects_plain_device_tool_duplicate_under_the_setting_methods(tool: str) -> None:
     text = mcp_text()
     duplicate = f"  - {tool}\n"
-    mutated = text.replace("- Legacy aliases\n", "- Legacy aliases\n" + duplicate, 1)
+    mutated = text.replace("- Setting methods of the namespace `ebusreg`\n", "- Setting methods of the namespace `ebusreg`\n" + duplicate, 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
@@ -908,14 +919,14 @@ def test_rejects_plain_device_tool_duplicate_under_legacy_aliases(tool: str) -> 
 @pytest.mark.parametrize(
     "tool",
     (
-        "ebus_v1_registry_devices_get",
-        "ebus_v1_registry_devices_list",
+        "query.device",
+        "query.devices",
     ),
 )
-def test_rejects_html_code_device_tool_duplicate_under_legacy_aliases(tool: str) -> None:
+def test_rejects_html_code_device_tool_duplicate_under_the_setting_methods(tool: str) -> None:
     text = mcp_text()
     duplicate = f"  - <code>{tool}</code>\n"
-    mutated = text.replace("- Legacy aliases\n", "- Legacy aliases\n" + duplicate, 1)
+    mutated = text.replace("- Setting methods of the namespace `ebusreg`\n", "- Setting methods of the namespace `ebusreg`\n" + duplicate, 1)
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_mcp_text(mutated)
 
@@ -979,7 +990,7 @@ def test_rejects_nested_current_graphql_fence(prefix: str) -> None:
 def test_rejects_visible_device_extension_beside_current_sdl() -> None:
     doc, atr = texts()
     current = CHECKER._current_types_section(doc)
-    contradictory = "\nextend type device { discovery_source: String! }\n"
+    contradictory = "\nextend type ebusreg_device { discovery_source: String! }\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc.replace(current, current + contradictory, 1), atr)
 
@@ -987,7 +998,7 @@ def test_rejects_visible_device_extension_beside_current_sdl() -> None:
 @pytest.mark.parametrize("interface_name", ("type", "extend", "schema"))
 def test_rejects_visible_device_extension_with_keyword_named_interface(interface_name: str) -> None:
     doc, atr = texts()
-    contradictory = f"\nextend type device implements {interface_name} {{ discovery_source: String! }}\n"
+    contradictory = f"\nextend type ebusreg_device implements {interface_name} {{ discovery_source: String! }}\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + contradictory, atr)
 
@@ -996,7 +1007,7 @@ def test_rejects_visible_device_extension_after_fenced_copy_of_current_types() -
     doc, atr = texts()
     current = CHECKER._current_types_section(doc)
     example = "````markdown\n" + current + "````\n\n"
-    contradictory = "extend type device { discovery_source: String! }\n\n"
+    contradictory = "extend type ebusreg_device { discovery_source: String! }\n\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc.replace(current, example + contradictory + current, 1), atr)
 
@@ -1021,28 +1032,28 @@ def test_rejects_contradictory_graphql_and_mcp_conclusion_labels() -> None:
 
 def test_rejects_device_extension_after_unmatched_quote_in_prior_prose() -> None:
     doc, atr = texts()
-    appended = '\n"\n\nextend type device { discovery_source: String! }\n'
+    appended = '\n"\n\nextend type ebusreg_device { discovery_source: String! }\n'
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + appended, atr)
 
 
 def test_rejects_device_extension_after_markdown_hash_in_same_prose_span() -> None:
     doc, atr = texts()
-    appended = "\nVariant #1: extend type device { discovery_source: String! }\n"
+    appended = "\nVariant #1: extend type ebusreg_device { discovery_source: String! }\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + appended, atr)
 
 
 def test_rejects_visible_device_declaration_with_bounded_graphql_comment() -> None:
     doc, atr = texts()
-    appended = "\ntype # note\ndevice { discovery_source: String! }\n"
+    appended = "\ntype # note\nebusreg_device { discovery_source: String! }\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + appended, atr)
 
 
 def test_rejects_visible_device_extension_inside_raw_html_block() -> None:
     doc, atr = texts()
-    appended = "\n<div>\nextend type device { verification_state: String! }\n</div>\n"
+    appended = "\n<div>\nextend type ebusreg_device { verification_state: String! }\n</div>\n"
     with pytest.raises(CHECKER.CheckError):
         CHECKER.validate_text(doc + appended, atr)
 

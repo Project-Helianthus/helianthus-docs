@@ -1,41 +1,32 @@
 # Shared SemReg snapshot read
 
-Status: target contract for the ordinary GraphQL and MCP surfaces; runtime
-exposure and parity tests remain separate implementation work. All MCP
+Status: implemented on the ordinary GraphQL and MCP surfaces, except where a
+section says that it is proposed. All MCP
 namespaces are pre-stable until 1.0 under [the MCP policy](mcp.md#current-status).
 This page defines a Helianthus API projection, not native protocol semantics.
 
 ## Ownership and entry points
 
-The one shared read view serves PV, Storage, EVSE, Thermal and Infrastructure.
-It reads existing SemReg state without acquisition, publication, native decoding
+The one shared read view serves the assets of every hosted driver, whatever value
+group they belong to. It reads existing SemReg state without acquisition, publication, native decoding
 or operation dispatch. These additive entry points use the same detached view:
 
-| Surface | Target entry point | Selection |
+| Surface | Entry point | Selection |
 | --- | --- | --- |
 | Ordinary GraphQL | `semantic_snapshot(asset_ids: [ID!]!): semantic_snapshot_read` | Required opaque asset IDs. |
 | MCP | `semantic_v1_snapshot_get` | Required `asset_ids` array. |
 
-`semantic.v1.*` already contains the SemReg-backed
-`semantic_v1_pv_current_get`. The new cross-pack tool belongs there rather than
-reusing the legacy `ebus_v1_semantic_snapshot_get`. No new namespace is needed.
-The ordinary GraphQL root is snake_case and additive to the schema described in
-[graphql.md](graphql.md). It does not broaden the separate
+The ordinary GraphQL root is snake_case; see [graphql.md](graphql.md). It does not
+broaden the separate
 [machine-to-machine contract](../docs/platform/public-graphql-m2m-v1.md).
-Neither new entry point is implemented merely by publishing this page.
 
-The existing SemReg-backed tools are `semantic_v1_pv_current_get`,
-`semantic_v1_evse_current_get` and `semantic_v1_storage_growatt_current_get`
-(PV/inverter, EVSE and Growatt storage/BMS families). Their names are established
-by the gateway's [PV registration](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/modbus_v1.go),
-[EVSE registration](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/tesla_gen3_evse_semantic.go)
-and [storage registration](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/growatt_storage_semantic.go).
-These tools and the legacy eBUS semantic tools, their envelopes, names and
-behavior remain until their separately reviewed migration. This inventory does
-not establish exposure through the shared endpoint. The inventory and
-`EVALUATED_SEMREG_PUBLICATION` are not yet documented in api/mcp.md; that page's
-inventory integration is separate work. This contract introduces no
-authorization gate, namespace graduation or stability promise.
+Asset identifiers come from the
+[semantic graph read](semantic-graph-read.md): a listing names the home asset of
+each resource, and every result names the assets of its cut in its member list.
+The snapshot read is the detail read of those assets (ENT-3). It returns their
+services beside their facts, and the resources and relations of the snapshot as
+SemReg holds them. This contract introduces no authorization gate, namespace
+graduation or stability promise.
 
 The semantic owner is the public
 [kernel contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/kernel.md)
@@ -54,6 +45,10 @@ documentation; these API records neither decode nor strengthen it.
    SemReg `AssetID`. Reject duplicates, nulls, unknown arguments, wildcards,
    native locators and empty selection as `INVALID_ARGUMENT`. IDs are compared
    byte-for-byte, without trimming, case folding or protocol interpretation.
+   The count is the bound of the merged gateway for one request, not a rule of
+   SemReg. This read does not list assets; take the identifiers from the
+   [semantic graph read](semantic-graph-read.md) and send more requests for more
+   assets.
 2. Detach the selected state once from the shared hub at one coherent read
    point. All GraphQL aliases in one operation share that capture and one
    wall TimePoint and clock-domain coordinates as defined below; take the union
@@ -415,15 +410,9 @@ Object field order is not semantic. The same capture, evaluation context and
 mapping/policy versions produce the same shared-view data and array order on
 both surfaces after the field-name mapping below.
 
-The [derived five-pack availability view](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/pack-availability-view.md)
-and [`DerivePackAvailability`](https://github.com/Project-Helianthus/helianthus-semreg/blob/main/semreg/v1/projection/availability.go)
-provide the smaller underlying pure view: five pack rows with separate services,
-capabilities, current fact alternatives/evaluations and retained observations,
-joined to the exact snapshot and evaluation. The shared read is a superset in
-scope: it also preserves the complete source snapshot, per-target projection
-accounting, selections and per-asset unavailability across the selected assets.
-It is not a serialization of that helper's rows, and the helper establishes no
-pack endpoint exposure, runtime qualification or operation admission.
+Availability per element comes from the lens result (TGT-6); the snapshot read
+adds the complete source snapshot, the per-target projection accounting, the
+selections and the per-asset unavailability across the selected assets.
 
 ## GraphQL and MCP mapping
 
@@ -459,7 +448,7 @@ already single-word members unchanged. Representative normative mappings:
 The supplied [GraphQL adapter](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/graphql/semantic_snapshot.go)
 constructs object names as `semantic_` plus the snake_case concrete Go struct name, with
 two wrapper exceptions. This is the source-derived type-name mapping for schema
-selection and fragments; it does not establish current public root wiring:
+selection and fragments:
 
 | Go record | GraphQL object name |
 | --- | --- |
@@ -479,18 +468,12 @@ revision and code aliases are string scalars, not object types.
 MCP returns the existing Helianthus envelope described in
 [mcp.md](mcp.md#shared-request-and-envelope-rules):
 `meta.contract` is `{name: "helianthus-ebus-mcp", major: 1, minor: 0}`;
-`meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`, as on the existing
-SemReg-backed PV tool. This tool takes only `asset_ids`: it does not accept the
-legacy `LIVE`/`SNAPSHOT` consistency selector or a replay snapshot ID. Do not
+`meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`. This tool takes only
+`asset_ids`: it accepts no consistency selector and no replay snapshot ID. Do not
 put a per-asset ID into envelope `meta.consistency.snapshot_id` for a multi-asset
 read. The per-asset identities live inside `data.assets[].snapshot`.
 
-Only the consistency mode is shared with those existing tools. The proposed
-shared envelope deliberately uses `helianthus-ebus-mcp` and error
-`source_layer: "gateway"`, without Modbus `meta.limits`. The existing siblings
-use `helianthus-modbus-mcp`, error `source_layer: "modbus"`, and `meta.limits`
-from [their envelope constructor](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/modbus_v1.go).
-Do not migrate or relabel those envelopes through this contract.
+The error object has `source_layer: "gateway"`.
 
 `meta.data_timestamp` is the request evaluation wall time in RFC3339Nano;
 SemReg `TimePoint` remains exact inside `data`. `meta.data_hash` is computed by
@@ -504,7 +487,7 @@ retriable; provider unavailability and timeout are retriable. GraphQL maps the
 same request failures to `errors[].extensions.code` with a null root, without
 inventing an MCP-shaped GraphQL envelope.
 
-## Synthetic examples and five-pack parity
+## Synthetic examples
 
 All examples are synthetic. This MCP tool-call payload is JSON; it is not a
 native locator request or the full JSON-RPC message:
@@ -630,10 +613,14 @@ zero examples do not qualify a family or prove a live reading:
 | Device family / semantic pack | Example fact ID | Exact zero unit / dimension ID |
 | --- | --- | --- |
 | PV/inverter / `helianthus.pack.pv` | `pv.ac.active_power` | `unit.watt` / `pv.dimension.phase` |
-| Storage/BMS / `helianthus.pack.storage` | `storage.state.soc` | `unit.percent` / `storage.dimension.pack` |
+| Storage/BMS / `helianthus.pack.storage` | `storage.state.soc` | 0 to 1, not `unit.percent`; see below / `storage.dimension.pack` |
 | EVSE / `helianthus.pack.evse` | `evse.ac.active_power` | `unit.watt` / `evse.dimension.phase` |
-| Thermal/HVAC / `helianthus.pack.thermal` | `thermal.measurement.air_temperature` | `unit.celsius` (SI unit kelvin, degrees Celsius plus 273.15) / `thermal.dimension.temperature` |
+| Thermal/HVAC / `helianthus.pack.thermal` | `thermal.measurement.air_temperature` | `unit.kelvin`, not `unit.celsius` (SI unit kelvin, degrees Celsius plus 273.15) / `thermal.dimension.zone` |
 | Infrastructure / `helianthus.pack.infrastructure` | `infrastructure.ac.voltage` | `unit.volt` / `infrastructure.dimension.phase` |
+
+The unit of `storage.state.soc` is `unit.ratio`. The registry has neither
+`unit.percent` nor `unit.celsius` for these facts: a source value in another unit
+is converted before it is published.
 
 Their public contracts are
 [PV](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/packs/pv-inverter-v1.md),
@@ -671,13 +658,13 @@ API-owned reason. A readable candidate and a transport connection cannot
 establish capability admission or conformance. No eeBUS payload is decoded here.
 
 Runtime acceptance must exercise both real surface adapters over the same
-synthetic detached read: all five packs, shuffled input ordering, distinct
+synthetic detached read: every pack, shuffled input ordering, distinct
 asset/binding/candidate identities, every revision component, exact scalars,
 absent values, stale/unknown freshness, losses, unavailable siblings, mixed
 revision rejection and private-data withholding. Multiple GraphQL aliases must
 capture once, and a concurrent publication must not change that detached view.
-Legacy tool compatibility requires separate regression coverage. Publishing
-this contract proves neither that runtime parity nor hardware acceptance.
+Publishing this contract proves neither that runtime parity nor hardware
+acceptance.
 
 ## Complete MCP envelope examples
 

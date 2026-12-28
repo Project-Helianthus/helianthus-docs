@@ -1,40 +1,49 @@
 # MCP Endpoint
 
-The cross-protocol bounded Modbus V1 surface is specified separately in
-[`modbus-v1-mcp.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/977614c944cd685bef75b5b12148e1110ed7653a/api/modbus-v1-mcp.md). It remains raw/profile evidence and
-does not publish canonical PV semantics.
+The gateway serves MCP at `/mcp`. The server presents itself as
+`helianthus-gateway`. Its tools belong to no single protocol:
 
-The disabled-by-default add-on configuration, protected endpoint-file, and
-single direct gateway process lifecycle are specified in
-[`modbus-v1-addon-runtime.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/977614c944cd685bef75b5b12148e1110ed7653a/api/modbus-v1-addon-runtime.md). It does not
-qualify a live device or extend the MCP schema.
+| Tools | Use |
+| --- | --- |
+| [`driver_`](#driver-namespaces) | Read the native values of a driver and call its methods |
+| [`semantic_v1_`](#semantic-reads) | Read SemReg: resources, relations, lenses, the catalog and the detail of an asset |
+| [`helianthus_runtime_`](#g5-runtime-lifecycle-mcp-contract-d4) | List, start, stop and restart drivers, and read the state of the gateway |
 
-Several Modbus TCP endpoints, each a separately qualified managed driver
-instance with its own status, are specified in
-[`modbus-multi-endpoint-runtime.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/977614c944cd685bef75b5b12148e1110ed7653a/api/modbus-multi-endpoint-runtime.md). That
-page adds one optional `instance` argument to three vendor status tools and to
-the existing SunSpec status tool, and defines no other tool or field.
+GraphQL serves the same members under the same keys; see [graphql.md](graphql.md).
 
 ## Current Status
 
-Until the Helianthus 1.0 release, all MCP namespaces, including `ebus_v1_*`,
-are pre-stable; the namespace version alone is not a stability promise. A
-contract version declared by an individual surface, such as `1.0`, does not
-end this period. Schema or behaviour
+Until the Helianthus 1.0 release, all MCP namespaces are pre-stable; a version in
+a tool name is not a stability promise. A contract version declared by an
+individual surface, such as `1.0`, does not end this period. Schema or behaviour
 may change with updated goldens, documentation, and a note in the pull request.
-There is no experimental namespace or core-stable graduation before 1.0;
-both will be discussed after 1.0. Existing envelope, determinism, golden-test,
-and documentation-gate requirements remain in force.
+A renamed or removed tool is an unknown tool: there is no alias.
 
-The MCP server is implemented and served by `cmd/gateway` at `/mcp`.
+The tool `helianthus_runtime_status_get` takes no arguments. Its `data` has
+`daemon_status` for the gateway process and `adapter_status` for its adapter link,
+each with `status`, `firmware_version`, `updates_available` and, when known,
+`initiator_address`.
 
-The target additive Vaillant-only
-`ebus_v1_runtime_status_get.data.vaillant_regulator_capability` member is
-specified in [`vaillant-regulator-capability-v1.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/vaillant-regulator-capability-v1.md).
-It remains absent from the implemented-surface inventory until open gateway #947
-merges after the documentation gate; an older or missing
-`vaillant_regulator_capability` member maps to consumer `UNKNOWN`. It does not
-imply a gateway-wide or cross-protocol result.
+A JSON-RPC request that names a member twice is refused, also when the two names
+differ only in upper and lower case.
+
+### Shared request and envelope rules
+
+Every tool answers with one envelope:
+
+| Member | Content |
+| --- | --- |
+| `meta.contract` | `name`, `major` and `minor` |
+| `meta.consistency` | `mode`: `LIVE`, or `EVALUATED_SEMREG_PUBLICATION` for the snapshot read |
+| `meta.data_timestamp` | The time of the answer |
+| `meta.data_hash` | The SHA-256 of `data` |
+| `data` | The result. Refusals carry `null` except for a lifecycle mutation refused with `REVISION_CONFLICT`. Its `data` contains only the current `desired_state` and `desired_revision`. |
+| `error` | Null, or `code`, `message`, `retriable` and `source_layer` |
+
+The tool result of a refused call is marked as an error.
+
+For example, `data` can be `{"desired_state": "RUNNING", "desired_revision": "8"}`
+when `error.code` is `REVISION_CONFLICT`.
 
 ## G5 runtime lifecycle MCP contract (D4)
 
@@ -67,8 +76,8 @@ Final D4 requires no lifecycle principal checks, authority adapter or
 authorization before 0.9. No owner-only kernel socket, separate listener,
 operator-boundary-only registration or eeBUS dependency is introduced. Existing
 native-write checks and unrelated eeBUS security boundaries keep their current
-owners. Driver contribution hooks remain unimplemented; these are host tools.
-Every namespace, including `ebus_v1_*`, remains pre-stable until 1.0. Intentional
+owners. These are host tools; a driver contributes its own members through its
+[namespace](#driver-namespaces). Every namespace remains pre-stable until 1.0. Intentional
 changes require documentation, deterministic envelopes, schema/output goldens
 and PR explanation; neither a compatibility veto nor promotion to a new major
 or experimental namespace applies before 1.0.
@@ -497,75 +506,183 @@ replacement/recovery), CTL-12/13/16 (revision/durability) and CTL-17/18
 and late-result fences. This page supplies documentation acceptance only;
 transport execution, smoke tests and hardware qualification remain unverified.
 
-## Observe-First Bus MCP Contract (`DOC-06`)
+## Driver namespaces
 
-### Scope
+Each driver serves its own elements in a namespace: devices, values, methods and
+the state of its transport. The generic `driver_` tools reach all of them, so a new
+value or method of a driver needs no new tool. The code is
+[`mcp/driver_members.go`](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/driver_members.go).
 
-This `DOC-06` section freezes only the narrow M2 MCP slice shipped by
-`ISSUE-GW-04`:
+| Tool | Arguments | Result `data` |
+| --- | --- | --- |
+| `driver_namespaces_list` | none | `cut`, `root` and `namespaces`, each with `owner`, `namespace` and all its `instances` |
+| `driver_members_list` | `namespace`, `instance`, `node`, `page_size`; optional `kind`, `page_token`, `cut` | `cut`, `members` and, while more remain, `next` |
+| `driver_member_get` | `key`; optional `cut` | `descriptor` and `value` |
+| `driver_method_call` | native: `key`, optional `input`; semantic: `method` and `request`; optional `cut` | native: `native` or `error`; semantic: the operation result |
 
-- `ebus_v1_bus_summary_get`
-- `ebus_v1_bus_messages_list`
-- `ebus_v1_bus_periodicity_list`
+`key` is one object with `namespace`, `instance`, `node` and `local`. GraphQL uses
+the same key.
 
-This `DOC-06` freeze covers the M2 `ebus_v1_bus_*` tools only. Shared
-watch-summary MCP behavior is frozen separately in `DOC-09`.
+### Finding a member
 
-### Invariants
+1. `driver_namespaces_list` names every namespace with its instances. An instance
+   without members is listed too.
+2. Call `driver_members_list` with the namespace, the instance and `root` as
+   `node`.
+3. An entry of kind `node` carries its own `node`. Call `driver_members_list` with
+   it to go one level down. An entry of kind `attribute` or `method` carries its
+   `key`.
+4. Repeat a call with `cut` and with `next` as `page_token` for the next page. A page
+   can hold fewer entries than `page_size`, or none, while `next` is set.
 
-- `ebus_v1_bus_*` stays separate from semantic MCP tools because it exposes
-  bus-observability and transport-capability data rather than protocol-agnostic
-  semantic state.
-- The `ebus_v1_bus_*` tools are bounded summary/list surfaces. They do not
-  construct or expose unbounded traffic history on demand.
-- All three tools accept the standard optional `consistency` argument. The two
-  list tools also accept an optional positive integer `limit`.
-- Omitting `limit` returns all currently retained records; it does not upgrade
-  the surface into an unbounded dump.
-- These tools appear in `tools/list` only when the runtime wires a real bus
-  observability provider into the MCP server.
+`kind` filters the entries: `node`, `attribute`, `method` or `view`. A page token of
+another cut is refused with `revision_conflict`. An instance that is not declared is
+`dangling_reference`. Listing starts no request on a bus.
 
-### Degraded Behavior
+### Reading a value
 
-- Top-level `status` remains part of the public contract for all three tools so
-  passive capability, warmup, degraded, and timing-quality state stay explicit
-  even when retained history still exists.
-- When passive support is unavailable or still warming up, the surface reports
-  that state explicitly through `status.capability`, `status.warmup`, and
-  `status.timing_quality`; it does not silently degrade those conditions into
-  empty lists or fake zero-valued timing claims.
-- Busy-time and periodicity timing quality may be `estimated` or `unavailable`
-  on the current transport stack. The MCP surface may not imply exact wire
-  timestamps when the runtime does not have them.
+`driver_member_get` returns what the driver holds; it starts no request on a bus.
+The driver decides what is read and how often.
 
-### Shared Request and Envelope Rules
+| Member of `value` | Meaning |
+| --- | --- |
+| `Status` | `current`, `stale` or `absent` for a value that belongs to the cut; `live_only`, `changed` or `unavailable` otherwise |
+| `Encoded` | The value, base64 of the encoding that the schema of the member states |
+| `Raw` | The native bytes, when the driver holds them |
+| `Unit` | The native unit, when it is declared |
+| `Verification` | How far the value is confirmed, as the driver states it |
+| `ReceivedAt`, `Age`, `Freshness` | When the value was received, its age in nanoseconds and its freshness |
+| `Pinned` | True when the value belongs to the cut |
 
-All three tools return the standard Helianthus MCP envelope:
+A cut holds a native value only when the driver reports a revision with it. Without
+a revision each read asks the driver again, so two reads can come from different
+polling cycles.
 
-- `meta.contract`
-- `meta.consistency`
-- `meta.data_timestamp`
-- `meta.data_hash`
-- `data`
-- `error`
+### Calling a method
 
-`consistency.mode` supports:
+`input` is base64 of the argument that the method declares. The eBUS methods take
+one JSON object and return one JSON object. `native` is base64 of the result. A
+method that refuses or fails says so in its result; `error` says that the call
+itself failed.
 
-- `LIVE` (default when omitted)
-- `SNAPSHOT` with required `snapshot_id`
+For a semantic operation, give the tree key of the operation as `method` and the
+SemReg operation request as `request`. The request then goes to the owner of the
+setting, as on the [operation route](semantic-operation-route.md).
 
-### Tool Inventory
+### The namespaces
 
-- `ebus_v1_bus_summary_get`
-  - arguments: optional `consistency`
-- `ebus_v1_bus_messages_list`
-  - arguments: optional positive integer `limit`, optional `consistency`
-- `ebus_v1_bus_periodicity_list`
-  - arguments: optional positive integer `limit`, optional `consistency`
+| Namespace | Driver | Where its members are described |
+| --- | --- | --- |
+| `ebusreg` | eBUS | [Values](graphql.md#records-of-the-ebus-view) and [methods](#methods-of-the-ebus-driver) |
+| `modbusreg` | Modbus | [helianthus-docs-modbus](https://github.com/Project-Helianthus/helianthus-docs-modbus) |
+| `canbusreg` | CAN | [helianthus-docs-canbus](https://github.com/Project-Helianthus/helianthus-docs-canbus) |
+| `eebusreg` | eeBUS | [helianthus-docs-eebus](https://github.com/Project-Helianthus/helianthus-docs-eebus) |
 
-### `ebus_v1_bus_summary_get`
+The host reserves one namespace for each driver kind, under the name of the kind.
+A build with the [Matter output](../architecture/northbound-output-hook.md#matter)
+also has `matter`. The answer of `driver_namespaces_list` is the complete list.
 
-Returns the current bus-observability summary snapshot.
+### Values of the eBUS driver
+
+The gateway configures one instance of `ebusreg` with the key `primary`. Its values
+are attributes of the instance node with the local names `query.<field>`:
+
+`query.zones`, `query.dhw`, `query.circuits`, `query.radio_devices`,
+`query.fm5_semantic_mode`, `query.fm5_interpretation`, `query.solar`,
+`query.cylinders`, `query.energy_totals`, `query.boiler_status`, `query.system`,
+`query.schedules`, `query.adapter_hardware_info`,
+`query.vaillant_regulator_capability`, `query.legacy_controller`,
+`query.bus_identification_evidence`, `query.bus_messages`, `query.bus_periodicity`,
+`query.bus_summary`, `query.devices`, `query.device`, `query.bus_protocol_specimens`
+and `query.watch_summary`.
+
+For `query.device`, decode `value.Encoded` as a JSON object with one record per
+address. The corresponding GraphQL `device(address:)` returns one device or
+`null` for an unknown address.
+
+Each member of a record is an attribute too, for example
+`zone_state.zone_room_temperature`. Such an attribute is readable while exactly one
+record holds it; with two zones, read `query.zones`. The
+[record tables](graphql.md#records-of-the-ebus-view) list every field with its unit.
+None of these values reports a revision, so `Pinned` is false.
+
+The registers of a device are values of its own node, with raw bytes and native
+unit; see [registers and catalogue values](graphql.md#registers-and-catalogue-values).
+
+### Methods of the eBUS driver
+
+The methods belong to the instance node. The argument is one JSON object.
+
+| Method | Arguments | Use |
+| --- | --- | --- |
+| `invoke` | `address`, `plane`, `method`, `intent`, `allow_dangerous`; optional `params`, `idempotency_key`, `timeout_ms` | Call one method of one device |
+| `set_system_config`, `set_boiler_config` | `field`, `value` | Write one [setting](#accepted-system-zone-and-boiler-setter-keys) |
+| `set_circuit_config`, `set_zone_config` | `index`, `field`, `value` | Write one setting of a circuit or zone |
+| `set_zone_time_program` | `kind` (`heating` or `cooling`), `zone`, `weekday`, `slots` | Write one day of a zone program |
+| `set_dhw_time_program`, `set_circulation_time_program`, `set_silent_time_program` | `weekday`, `slots` | Write one day of another program |
+| `standard_services` | none | List the standard services |
+| `standard_commands` | optional `pb` | List the standard commands |
+| `standard_command` | `id` | Describe one command |
+| `standard_decode` | `pb`, `sb`, `payload_hex`, `direction`, `frame_type` | Decode one standard message |
+| `standard_responder_capability` | none | Read the responder capability of the transport |
+| `vaillant_capabilities`, `vaillant_errors`, `vaillant_service_current`, `vaillant_live_monitor_session` | optional `target_address` | Service state of a device |
+| `vaillant_error_history`, `vaillant_service_history` | optional `target_address`, `index` | One history entry |
+| `vaillant_errors_history` | optional `target_address`, `limit` | The error history |
+| `vaillant_live_monitor` | `action`; optional `target_address`, `issuer_token` | Live-monitor session |
+| `explorer_scan_start`, `explorer_scan_status`, `explorer_scan_results`, `explorer_scan_cancel` | scan ranges; `offset` and `limit` for the results | Register scan |
+| `explorer_read` | `kind`, `target` and the selector | Read one register |
+| `explorer_identification`, `devices_without_profile`, `record_device` | see the descriptor of the method | Identify and record a device |
+
+`slots` is JSON text: a list of objects with `start_hour`, `start_minute`,
+`end_hour`, `end_minute` and, for a zone, `temperature_c`.
+
+`invoke` needs an explicit `intent` and a boolean `allow_dangerous`. `READ_ONLY`
+accepts only a known method that is classified as read-only. `MUTATE` needs
+`allow_dangerous: true` and a non-empty `idempotency_key`.
+
+The driver keeps a key while its call runs and for 30 seconds after the call
+succeeded. In that time the same change under the same key returns the earlier
+result without a second request on the bus, and another change under that key is
+refused with `CONFLICT`. After that time the key is free: the same call writes to
+the bus again. A call that fails, also with `TIMEOUT`, frees its key at once, although
+its request may have reached the device.
+
+The keys are in the memory of the running driver instance only. A restart of the
+instance or of the gateway frees every key, also within the 30 seconds: the same call
+then writes to the bus again. A key therefore does not protect a late retry or a retry
+after a restart. When a response is lost, read the setting before you send the change
+again.
+
+The event streams `broadcast`, `zone_update`, `dhw_update`, `energy_update`,
+`boiler_status_update`, `radio_devices_update` and `explorer_scan_progress` are
+served by GraphQL only; see
+[subscriptions](graphql.md#subscriptions).
+
+## Semantic reads
+
+| Tool | Read | Page |
+| --- | --- | --- |
+| `semantic_v1_resources_list` | The resources of the installation | [Semantic graph read](semantic-graph-read.md) |
+| `semantic_v1_traverse` | The relations from an entry point | [Semantic graph read](semantic-graph-read.md) |
+| `semantic_v1_lens_get` | The content of a lens | [Semantic graph read](semantic-graph-read.md) |
+| `semantic_v1_catalog_get` | The element catalog | [Semantic graph read](semantic-graph-read.md) |
+| `semantic_v1_snapshot_get` | The detail of selected assets | [Snapshot read](semantic-snapshot-read.md) |
+
+They answer with the same canonical record as the GraphQL fields. Their values are
+in SI units and come from every driver.
+
+## Bus observation values of the eBUS driver
+
+These values describe the bus and the transport, not the heating system. They are
+kept in bounded stores of the driver. The state of the passive path, its warm-up
+and the timing quality stay visible in `status` also while old records are still
+listed: a list that is not empty does not prove that the passive path works now.
+The complete field lists are in the
+[record tables](graphql.md#records-of-the-ebus-view).
+
+### `query.bus_summary`
+
+The current state of bus observation.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -607,18 +724,16 @@ Returns the current bus-observability summary snapshot.
 | `busy` | Current timing quality for busy-time accounting. |
 | `periodicity` | Current timing quality for periodicity accounting. |
 
-Current timing-quality values evidenced on the merged `GW-04` runtime are
-`estimated` and `unavailable`.
+The timing-quality values are `estimated` and `unavailable`.
 
 `status.degraded` fields:
 
 | Field | Meaning |
 | --- | --- |
 | `active` | `true` when degraded reasons are present. |
-| `reasons` | Bounded degraded-reason list. Current MCP output includes passive unavailability reasons and `dedup_degraded`. |
+| `reasons` | Bounded degraded-reason list. It includes passive unavailability reasons and `dedup_degraded`. |
 
-`status.startup` fields (semantic startup block; same values as GraphQL
-`bus_summary.status.startup`):
+`status.startup` fields (semantic startup block):
 
 | Field | Meaning |
 | --- | --- |
@@ -631,17 +746,16 @@ Current timing-quality values evidenced on the merged `GW-04` runtime are
 See [Startup reason](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/startup-semantic-fsm.md#startup-reason-without-a-supported-heat-source-data-path)
 for the evaluation and clearing rules.
 
-### `ebus_v1_bus_messages_list`
+### `query.bus_messages`
 
-Returns a bounded slice of recent bus-message records from the observe-first
-store.
+The recent bus messages that the driver retains.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `status` | object | Same status model as `bus.summary.get`. |
+| `status` | object | Same status as `query.bus_summary`. |
 | `count` | integer | Number of retained recent-message records in the bounded store. |
 | `capacity` | integer | Store capacity for recent-message retention. |
-| `items` | array | The most recent retained records, optionally truncated by `limit`. |
+| `items` | array | The retained records. |
 
 `items[]` fields:
 
@@ -659,22 +773,20 @@ store.
 
 Ordering and bounds:
 
-- `count` and `capacity` describe the whole bounded store, not just the
-  returned slice.
-- If `limit` is present, the gateway returns the newest retained `limit`
-  records.
-- Returned records preserve retained order within that newest suffix.
+- `count` and `capacity` describe the whole bounded store.
+- Over MCP the value holds every retained record. The GraphQL field takes `limit`
+  and then returns the newest records in retained order.
 
-### `ebus_v1_bus_periodicity_list`
+### `query.bus_periodicity`
 
-Returns a bounded slice of periodicity summaries from the observe-first store.
+The periodicity summaries that the driver retains.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `status` | object | Same status model as `bus.summary.get`. |
+| `status` | object | Same status as `query.bus_summary`. |
 | `count` | integer | Number of retained periodicity tuples in the bounded store. |
 | `capacity` | integer | Configured periodicity-tuple capacity. |
-| `items` | array | The most recent retained periodicity tuples, optionally truncated by `limit`. |
+| `items` | array | The retained periodicity tuples. |
 
 `items[]` fields:
 
@@ -685,7 +797,7 @@ Returns a bounded slice of periodicity summaries from the observe-first store.
 | `primary` | integer | Primary opcode byte. |
 | `secondary` | integer | Secondary opcode byte. |
 | `family` | string | Family classifier such as `B509` or `B524`. |
-| `state` | string | Per-tuple periodicity state. The merged `GW-04` runtime currently emits `warming_up` and `available`. |
+| `state` | string | Per-tuple periodicity state. `warming_up` or `available`. |
 | `last_seen` | RFC3339 timestamp | Most recent observation for this tuple. |
 | `sample_count` | integer | Number of samples accepted into the tuple summary. |
 | `last_interval` | string | Last observed interval, when available. |
@@ -703,211 +815,14 @@ Periodicity semantics:
 - Interval fields are optional. The surface omits them when the runtime does
   not yet have a value to publish.
 
-## Watch Summary MCP Contract (`DOC-09`)
+### `query.watch_summary`
 
-Shared watch-summary details are frozen in [`watch-summary.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/watch-summary.md).
-This section captures the MCP-specific surface only.
-
-Tool inventory:
-
-- `ebus_v1_watch_summary_get`
-  - arguments: optional `consistency`
-
-MCP-specific invariants:
-
-- Tool registration is provider-gated: the tool appears in `tools/list` only
-  when the runtime wires a watch-summary provider (shadow cache lane).
-- Without provider wiring, tool calls fail as unknown tool.
-- `consistency.mode` follows the standard MCP rules (`LIVE` by default;
-  `SNAPSHOT` with required `snapshot_id`).
-- Payload fields use snake_case and mirror the shared watch-summary schema.
-
-### Unsupported or Unproven Cases
-
-- No GraphQL `bus_summary`, `bus_messages`, or `bus_periodicity` freeze exists in
-  this lane.
-- No Portal-specific watch-summary surface is frozen here.
-- No unbounded traffic dump or timeline stream is part of this M2 bus contract.
-- No exact wire-timestamp guarantee is frozen for current transports.
-- No numeric busy-ratio MCP payload is frozen here; in M2 the MCP surface
-  freezes summary/list semantics and explicit timing-quality state only.
-
-### Evidence
-
-- Runtime lane: [Project-Helianthus/helianthus-gateway#376](https://github.com/Project-Helianthus/helianthus-gateway/issues/376)
-- Merged implementation PR: [Project-Helianthus/helianthus-gateway#377](https://github.com/Project-Helianthus/helianthus-gateway/pull/377)
-- Unknown: recovery validation. The historical recovery probe remained
-  `blocked-infra` with `infra_reason=adapter_no_signal`; the implementation PR
-  merged under explicit owner override after the official add-on/runtime restore
-  was re-verified cleanly. The probe artifact is identified in that PR by the
-  path suffix `full88-probe-t01-after-adapter-reboot/index.json`; its full workspace
-  path is omitted under publication policy. This is not hardware evidence for
-  the G5 lifecycle tools.
-- Gateway code/test references (branch links, not immutable evidence coordinates):
-  - MCP tool inventory and provider wiring:
-    [Project-Helianthus/helianthus-gateway/cmd/gateway/mcp_bus_observability_integration_test.go](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/cmd/gateway/mcp_bus_observability_integration_test.go)
-  - MCP payload shape and limit/snapshot behavior:
-    [Project-Helianthus/helianthus-gateway/mcp/server_test.go](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/mcp/server_test.go)
-
-### Falsification Cases
-
-This contract is wrong if later review proves any of the following:
-
-- `ebus_v1_bus_*` appears in `tools/list` without a real bus observability
-  provider being wired
-- either list tool fabricates unbounded history when `limit` is omitted
-- passive unavailability or warmup becomes implicit instead of remaining visible
-  in top-level `status`
-- busy-time or periodicity timing precision is implied without explicit
-  `timing_quality`
-
-### Concrete Examples
-
-Summary response fragment:
-
-```json
-{
-  "data": {
-    "status": {
-      "capability": {
-        "passive_state": "unavailable",
-        "passive_reason": "unsupported_or_misconfigured"
-      },
-      "timing_quality": {
-        "passive": "unavailable",
-        "busy": "unavailable",
-        "periodicity": "unavailable"
-      }
-    },
-    "messages": {
-      "count": 1,
-      "capacity": 1024
-    }
-  }
-}
-```
-
-Messages response fragment:
-
-```json
-{
-  "data": {
-    "count": 3,
-    "capacity": 16,
-    "items": [
-      {
-        "scope": "passive",
-        "family": "B524",
-        "frame_type": "broadcast",
-        "outcome": "success"
-      }
-    ]
-  }
-}
-```
-
-Periodicity response fragment:
-
-```json
-{
-  "data": {
-    "count": 2,
-    "capacity": 8,
-    "items": [
-      {
-        "family": "B524",
-        "state": "available",
-        "last_interval": "30s",
-        "mean_interval": "29s"
-      }
-    ]
-  }
-}
-```
+The state of the register watch. Its fields are described in
+[watch-summary.md](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/watch-summary.md).
 
 ## Implemented Surface
 
-The legacy "Core stable" inventory label below does not confer stability
-before 1.0; all listed namespaces remain pre-stable.
-
 The machine-readable tables below are the complete scoped registration inventory.
-The subsequent bullets retain selected payload notes; they are not a second
-registration inventory.
-
-The removed `ebus_v1_semantic_*` tools have no alias: their reads are members of
-the eBUS driver namespace `ebusreg`, read with `driver_member_get`, and their
-writes are its methods, called with `driver_method_call`.
-
-- Core stable (`ebus_v1_*`)
-  - `ebus_v1_runtime_status_get`
-  - `ebus_v1_registry_devices_list`
-  - `ebus_v1_registry_devices_get`
-    - **Conclusion: Proven.**
-    - JSON response items carry `discovery_source` and
-      `verification_state` fields (P3.5). `discovery_source` is one of
-      `passive_observed | static_seed | active_confirmed`;
-      `verification_state` is one of
-      `candidate | corroborated_pending | identity_confirmed`.
-      <!-- publication-audit: machine-checked-record start -->
-      This current MCP provenance contract is implemented at reviewed gateway
-      HEAD `77b898633672e123a05d39a3cf46398cce2d72ab`. The reviewed and merge
-      tree is identical at `bb8f59fed4be68104d8ab206f55f7f32ea33e031`; the
-      accepted squash merge on gateway `main` is
-      `f5cd9c51c60bdf422e8fc1b5690fbde52a393be3`; and the accepted registry
-      dependency is `e24532a50caa00c113751b98b88239e045d731e8`.
-      <!-- publication-audit: machine-checked-record end -->
-      Both are omitted when the registry has no slot record for the
-      address. For `devices.list` the labels reflect the entry's
-      canonical primary address; for `devices.get(address=X)` the labels
-      reflect the queried address X. Each face retains its original
-      discovery source when verification advances: a static-seeded face
-      remains `static_seed`, a passively discovered face remains
-      `passive_observed`, and `active_confirmed` applies only when active
-      discovery created that face. Passive corroboration may advance the
-      independent verification state to `corroborated_pending`; identity
-      confirmation may advance it to `identity_confirmed`. Neither event
-      rewrites `discovery_source`.
-      Per the
-      [`05-static-seed-provenance`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/05-static-seed-provenance.md)
-      ATR, addresses planted by the productids static seed table MUST
-      initially surface as `static_seed/candidate`. Passive or active
-      verification changes only `verification_state`; it MUST NOT rewrite
-      the face's `static_seed` discovery source.
-  - `ebus_v1_registry_planes_list`
-  - `ebus_v1_registry_methods_list`
-  - `ebus_v1_semantic_system_get`
-  - `ebus_v1_semantic_system_set_config`
-    - A method of the eBUS driver namespace `ebusreg`, not a tool: call it with
-      `driver_method_call`.
-    - Its input is a JSON object with `field` and `value`, both strings; `field` accepts exactly the system setter keys of [Accepted system, zone and boiler setter keys](#accepted-system-zone-and-boiler-setter-keys), such as `dhw_outdoor_bivalence_temperature_limit`.
-    - Returns the standard `meta`, `data`, `error` envelope, with
-      `meta.contract`, `meta.consistency`, `meta.data_timestamp` and
-      `meta.data_hash`. The call uses `LIVE` consistency.
-    - An accepted write returns `data.native`, the base64 form of
-      `{"success":true}`. A bound rejection returns `data.error` naming the
-      active bound, with top-level `error: null` and MCP `isError: false`,
-      before any bus write. Error text includes
-      `controller profile <identity> allows [min, max]` or
-      `controller identity unmatched (<reason>): conservative policy bound
-      [-20, 50] applies`.
-  - `ebus_v1_semantic_snapshot_get`
-    - The energy plane is `data: null` until the energy merge store has accepted
-      its first point; energy is not persisted, so this holds after every gateway
-      restart until the first accepted energy point. GraphQL `energy_totals`
-      follows the same rule.
-  - `ebus_v1_snapshot_capture`
-  - `ebus_v1_snapshot_drop`
-  - `ebus_v1_rpc_invoke`
-- Observe-first bus surface (registered only when the runtime wires bus
-  observability)
-  - `ebus_v1_bus_summary_get`
-  - `ebus_v1_bus_messages_list`
-  - `ebus_v1_bus_periodicity_list`
-- Observe-first watch-summary surface (registered only when the runtime wires
-  watch-summary provider)
-  - `ebus_v1_watch_summary_get`
-- Legacy aliases
-
 
 ### Checked registration inventory
 
@@ -917,9 +832,7 @@ qualification. Deployment configuration and physical state remain Unknown.
 `implemented` means registration in the named production-composition profiles;
 `target` means structural helper coverage only, with no production enablement
 claim. Target profiles can also enumerate constructor tools. The lifecycle
-provider SPI and uncomposed helpers are not promoted by this inventory. Native
-evidence, partial last-known-good state, fail-closed admission, eBUS MCP
-compatibility and GraphQL parity retain their existing contracts.
+provider SPI and uncomposed helpers are not promoted by this inventory.
 
 The checker expands each comma-separated profile into a distinct entry and
 compares name, surface, profile, condition and implementation source. The
@@ -931,37 +844,13 @@ mcp-profiles:start
 
 | Profile | Surface | Classification |
 |---|---|---|
-| b503_disabled | ordinary | implemented |
-| b503_enabled | ordinary | implemented |
-| bus_enabled | ordinary | implemented |
 | constructor | ordinary | implemented |
-| identification_enabled | ordinary | implemented |
-| modbus_production_0 | ordinary | implemented |
-| modbus_production_1 | ordinary | implemented |
-| modbus_production_2 | ordinary | implemented |
-| modbus_production_3 | ordinary | implemented |
-| modbus_production_4 | ordinary | implemented |
-| modbus_production_5 | ordinary | implemented |
-| modbus_production_6 | ordinary | implemented |
-| modbus_production_7 | ordinary | implemented |
 | ordinary_composed | ordinary | implemented |
 | runtime_disabled | ordinary | implemented |
 | runtime_enabled | ordinary | implemented |
 | semantic_disabled | ordinary | implemented |
 | semantic_enabled | ordinary | implemented |
-| target_fronius | ordinary | target |
-| target_growatt_protocol | ordinary | target |
-| target_huawei_dongle | ordinary | target |
-| target_huawei_emma | ordinary | target |
-| target_huawei_instances | ordinary | target |
-| target_huawei_instances_coreless | ordinary | target |
-| target_huawei_logger | ordinary | target |
-| target_modbus_core | ordinary | target |
 | target_outback | ordinary | target |
-| target_tesla_hsc | ordinary | target |
-| target_tesla_summary | ordinary | target |
-| target_tesla_vitals | ordinary | target |
-| watch_enabled | ordinary | implemented |
 
 mcp-profiles:end
 
@@ -977,66 +866,6 @@ mcp-inventory:start
 | driver_members_list | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
 | driver_method_call | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
 | driver_namespaces_list | ordinary | ordinary_composed | shared runtime tree present | mcp/driver_members.go | implemented |
-| ebus_v1_bus_identification_evidence_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/identification_evidence.go | implemented |
-| ebus_v1_bus_identification_evidence_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/identification_evidence.go | implemented |
-| ebus_v1_bus_messages_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
-| ebus_v1_bus_messages_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
-| ebus_v1_bus_messages_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_periodicity_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
-| ebus_v1_bus_periodicity_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
-| ebus_v1_bus_periodicity_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_protocol_specimens_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
-| ebus_v1_bus_protocol_specimens_list | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
-| ebus_v1_bus_protocol_specimens_list | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_bus_summary_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
-| ebus_v1_bus_summary_get | ordinary | bus_enabled | bus observability provider present | mcp/server.go | implemented |
-| ebus_v1_bus_summary_get | ordinary | identification_enabled | bus provider retains identification evidence | mcp/server.go | implemented |
-| ebus_v1_ebus_standard_command_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_command_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_commands_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_commands_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_decode | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_decode | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_ebus_standard_services_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/ebus_standard_wiring.go | implemented |
-| ebus_v1_ebus_standard_services_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/ebus_standard_wiring.go | target |
-| ebus_v1_registry_devices_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_devices_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_devices_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_devices_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_methods_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_methods_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_registry_planes_list | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_registry_planes_list | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_rpc_invoke | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_rpc_invoke | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_runtime_status_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_runtime_status_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_boiler_status_set_config | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_boiler_status_set_config | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_snapshot_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_snapshot_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_semantic_system_get | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_semantic_system_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_snapshot_capture | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_snapshot_capture | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_snapshot_drop | ordinary | b503_disabled, b503_enabled, bus_enabled, constructor, identification_enabled, modbus_production_0, modbus_production_1, modbus_production_2, modbus_production_3, modbus_production_4, modbus_production_5, modbus_production_6, modbus_production_7, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled, watch_enabled | always: NewServer | mcp/server_tools.go | implemented |
-| ebus_v1_snapshot_drop | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger, target_modbus_core, target_outback, target_tesla_hsc, target_tesla_summary, target_tesla_vitals | always: NewServer | mcp/server_tools.go | target |
-| ebus_v1_vaillant_errors_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_list | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_errors_history_list | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_session_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_live_monitor_session_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_current_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_history_get | ordinary | b503_enabled | B503 dispatcher and session manager present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_vaillant_service_history_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/vaillant_b503.go | implemented |
-| ebus_v1_watch_summary_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/server.go | implemented |
-| ebus_v1_watch_summary_get | ordinary | watch_enabled | watch summary provider present | mcp/server.go | implemented |
 | helianthus_runtime_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_get | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
 | helianthus_runtime_get | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
@@ -1049,92 +878,97 @@ mcp-inventory:start
 | helianthus_runtime_start | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_start | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
 | helianthus_runtime_start | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
+| helianthus_runtime_status_get | ordinary | constructor, ordinary_composed, runtime_disabled, runtime_enabled, semantic_disabled, semantic_enabled | always: NewServer | mcp/server_tools.go | implemented |
+| helianthus_runtime_status_get | ordinary | target_outback | always: NewServer | mcp/server_tools.go | target |
 | helianthus_runtime_stop | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/runtime_control.go | implemented |
 | helianthus_runtime_stop | ordinary | runtime_disabled | runtime service absent | mcp/runtime_control.go | implemented |
 | helianthus_runtime_stop | ordinary | runtime_enabled | runtime service present | mcp/runtime_control.go | implemented |
-| modbus_v1_fronius_sunspec_status_get | ordinary | target_fronius | target/uncomposed structural provider; not a production enablement claim | mcp/fronius_sunspec_v1.go | target |
-| modbus_v1_growatt_bms_rs485_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/growatt_bms_rs485_v202.go | implemented |
-| modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_2 | owner mask 2: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
-| modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
-| modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
-| modbus_v1_growatt_bms_rs485_status_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_bms_rs485_v202.go | implemented |
-| modbus_v1_growatt_protocol_ii_identity_get | ordinary | target_growatt_protocol | target/uncomposed structural provider; not a production enablement claim | mcp/growatt_protocol_ii_v1.go | target |
-| modbus_v1_huawei_emma_identity_get | ordinary | target_huawei_emma | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_emma_v1.go | target |
-| modbus_v1_huawei_emma_status_get | ordinary | target_huawei_instances, target_huawei_instances_coreless | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_smartlogger_v1.go | target |
-| modbus_v1_huawei_sdongle_status_get | ordinary | target_huawei_dongle | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_sdongle_v1.go | target |
-| modbus_v1_huawei_sdongle_status_get | ordinary | target_huawei_instances, target_huawei_instances_coreless | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_smartlogger_v1.go | target |
-| modbus_v1_huawei_smartlogger_status_get | ordinary | target_huawei_instances, target_huawei_instances_coreless, target_huawei_logger | target/uncomposed structural provider; not a production enablement claim | mcp/huawei_smartlogger_v1.go | target |
 | modbus_v1_outback_axs_status_get | ordinary | target_outback | target/uncomposed structural provider; not a production enablement claim | mcp/outback_axs_v1.go | target |
-| modbus_v1_profile_observation_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
-| modbus_v1_profile_observation_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_profile_observation_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_profile_observation_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_profile_observation_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_profile_observation_get | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
-| modbus_v1_profile_observation_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
-| modbus_v1_raw_read | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
-| modbus_v1_raw_read | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_raw_read | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_raw_read | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_raw_read | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| modbus_v1_raw_read | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
-| modbus_v1_raw_read | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
-| modbus_v1_tesla_fc100_summary_get | ordinary | target_tesla_summary | target/uncomposed structural provider; not a production enablement claim | mcp/tesla_fc100_summary_v1.go | target |
-| modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_4 | owner mask 4: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_gen3_evse_current_limit_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_current_limit_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_hsc_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_hsc_v1.go | implemented |
-| modbus_v1_tesla_hsc_status_get | ordinary | target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/tesla_hsc_v1.go | target |
-| modbus_v1_tesla_wcapi_get_vitals_replay_get | ordinary | target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/tesla_wcapi_get_vitals_v1.go | target |
 | semantic_v1_catalog_get | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
-| semantic_v1_evse_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/tesla_gen3_evse_semantic.go | implemented |
-| semantic_v1_evse_current_get | ordinary | modbus_production_4 | owner mask 4: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
-| semantic_v1_evse_current_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
-| semantic_v1_evse_current_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
-| semantic_v1_evse_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/tesla_gen3_evse_semantic.go | implemented |
 | semantic_v1_lens_get | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
-| semantic_v1_pv_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/modbus_v1.go | implemented |
-| semantic_v1_pv_current_get | ordinary | modbus_production_1 | owner mask 1: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| semantic_v1_pv_current_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| semantic_v1_pv_current_get | ordinary | modbus_production_5 | owner mask 5: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| semantic_v1_pv_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/modbus_v1.go | implemented |
-| semantic_v1_pv_current_get | ordinary | target_modbus_core, target_tesla_hsc | structural helper profile; production owner availability checked separately | mcp/modbus_v1.go | target |
-| semantic_v1_pv_current_get | ordinary | target_fronius, target_growatt_protocol, target_huawei_dongle, target_huawei_emma, target_huawei_instances, target_huawei_logger, target_outback, target_tesla_summary, target_tesla_vitals | target/uncomposed structural provider; not a production enablement claim | mcp/modbus_v1.go | target |
 | semantic_v1_resources_list | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 | semantic_v1_snapshot_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/semantic_snapshot.go | implemented |
 | semantic_v1_snapshot_get | ordinary | semantic_disabled | shared semantic provider absent; discovery remains configured | mcp/semantic_snapshot.go | implemented |
 | semantic_v1_snapshot_get | ordinary | semantic_enabled | shared semantic provider present | mcp/semantic_snapshot.go | implemented |
-| semantic_v1_storage_growatt_current_get | ordinary | ordinary_composed | all composed ordinary optional providers present | mcp/growatt_storage_semantic.go | implemented |
-| semantic_v1_storage_growatt_current_get | ordinary | modbus_production_2 | owner mask 2: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
-| semantic_v1_storage_growatt_current_get | ordinary | modbus_production_3 | owner mask 3: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
-| semantic_v1_storage_growatt_current_get | ordinary | modbus_production_6 | owner mask 6: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
-| semantic_v1_storage_growatt_current_get | ordinary | modbus_production_7 | owner mask 7: SunSpec=1, Growatt storage=2, Tesla retained=4 | mcp/growatt_storage_semantic.go | implemented |
 | semantic_v1_traverse | ordinary | ordinary_composed | shared runtime tree present | mcp/semantic_graph.go | implemented |
 
 mcp-inventory:end
 
 End of the registration inventory.
 
+### Members with a fixed contract
+
+These members of the namespace `ebusreg` are values and methods, not tools. The tests
+of this repository compare their text with the contract.
+
+- Device values of the namespace `ebusreg`
+  - `query.devices`
+  - `query.device`
+    - **Conclusion: Proven.**
+    - JSON response items carry `discovery_source` and
+      `verification_state` fields (P3.5). `discovery_source` is one of
+      `passive_observed | static_seed | active_confirmed`;
+      `verification_state` is one of
+      `candidate | corroborated_pending | identity_confirmed`.
+      The merged driver writes `corroborated` for the second state; this
+      [open difference](graphql.md#current-device-face-discovery-provenance)
+      is not decided.
+      <!-- publication-audit: machine-checked-record start -->
+      The label contract was accepted at reviewed gateway
+      HEAD `77b898633672e123a05d39a3cf46398cce2d72ab`. The reviewed and merge
+      tree is identical at `bb8f59fed4be68104d8ab206f55f7f32ea33e031`; the
+      accepted squash merge on gateway `main` is
+      `f5cd9c51c60bdf422e8fc1b5690fbde52a393be3`; and the accepted registry
+      dependency is `e24532a50caa00c113751b98b88239e045d731e8`.
+      <!-- publication-audit: machine-checked-record end -->
+      Both are `null` when the registry has no slot record for the
+      address. In the list of devices the labels reflect the entry's
+      canonical primary address; this value is an object with one
+      record for each address, and the labels reflect that address. Each face retains its original
+      discovery source when verification advances: a static-seeded face
+      remains `static_seed`, a passively discovered face remains
+      `passive_observed`, and `active_confirmed` applies only when active
+      discovery created that face. Passive corroboration may advance the
+      independent verification state to `corroborated_pending`; identity
+      confirmation may advance it to `identity_confirmed`. Neither event
+      rewrites `discovery_source`.
+      Per the
+      [`05-static-seed-provenance`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/05-static-seed-provenance.md)
+      ATR, addresses planted by the productids static seed table MUST
+      initially surface as `static_seed/candidate`. Passive or active
+      verification changes only `verification_state`; it MUST NOT rewrite
+      the face's `static_seed` discovery source.
+  - `query.vaillant_regulator_capability`
+- Setting methods of the namespace `ebusreg`
+  - `set_system_config`
+    - Call it with `driver_method_call`.
+    - Its input is a JSON object with `field` and `value`, both strings; `field` accepts exactly the system setter keys of [Accepted system, zone and boiler setter keys](#accepted-system-zone-and-boiler-setter-keys), such as `dhw_outdoor_bivalence_temperature_limit`.
+    - Returns the standard `meta`, `data`, `error` envelope, with
+      `meta.contract`, `meta.consistency`, `meta.data_timestamp` and
+      `meta.data_hash`. The call uses `LIVE` consistency.
+    - An accepted write returns `data.native`, the base64 form of
+      `{"success":true,"error":null}`. A bound rejection returns `data.native` with
+      `success` false and an `error` naming the active bound,
+      with top-level `error: null` and MCP `isError: false`,
+      before any bus write. Error text includes
+      `controller profile <identity> allows [min, max]` or
+      `controller identity unmatched (<reason>): conservative policy bound
+      [-20, 50] applies`.
+    - `data.error` says that the call itself failed, for example because a member of
+      the input is missing.
+
 ## System Bound Payload Contract
 
-This contract is implemented by the gateway's GraphQL system-bounds resolver
-(`graphql/system_bounds.go`), the `set_system_config` mutation path
-(`graphql/mutations.go`), and the `ebus_v1_semantic_system_set_config` method
-of the eBUS driver namespace, called with `driver_method_call`.
+The driver enforces the bound in its method `set_system_config`, called with
+`driver_method_call`.
 The contract test [`tests/test_system_config_bound_contract.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/tests/test_system_config_bound_contract.py)
 in this repository pins the documented members and examples.
 
-`ebus_v1_semantic_system_get` publishes `config.dhw_bivalence_point_bound`.
+The value `query.system` publishes `config.dhw_outdoor_bivalence_temperature_limit_bound`.
 Its `source` is `controller_profile` with `profile`, or `unmatched_policy`
 with `reason`. The reason values are `unknown_profile`, `unknown_register`,
-`unqualified_bound` and `invalid_bound`. Empty optional `reason` and `profile`
-strings are omitted in MCP and `null` in GraphQL. The required boolean
+`unqualified_bound` and `invalid_bound`. The `reason` of a profile bound and the
+`profile` of an unmatched policy are empty strings in MCP and GraphQL. The required boolean
 `narrowed_only` is true for every `controller_profile` bound and false for
 `unmatched_policy` (GraphQL: `narrowed_only: Boolean!`). A profile identifies
 an observation context, not an installation. Its bound is a **Hypothesis**
@@ -1156,18 +990,19 @@ profile without this selector, or an unqualified or invalid profile bound) use
 `min_c: -20`, `max_c: 50` and `source: unmatched_policy` with the reason codes
 above.
 
-The following response `data` fragments pin the two resolved shapes. The
+The following fragments of the decoded value pin the two resolved shapes. The
 profile fragment illustrates a matched observation context; current discovery
 still uses the unmatched policy as described below.
 
 ```json
 {
   "config": {
-    "dhw_bivalence_point_bound": {
+    "dhw_outdoor_bivalence_temperature_limit_bound": {
       "min_c": -20,
       "max_c": 20,
       "narrowed_only": true,
       "source": "controller_profile",
+      "reason": "",
       "profile": "BASV0/SW0217/HW8803/API1.1"
     }
   }
@@ -1177,30 +1012,33 @@ still uses the unmatched policy as described below.
 ```json
 {
   "config": {
-    "dhw_bivalence_point_bound": {
+    "dhw_outdoor_bivalence_temperature_limit_bound": {
       "min_c": -20,
       "max_c": 50,
       "narrowed_only": false,
       "source": "unmatched_policy",
-      "reason": "unknown_profile"
+      "reason": "unknown_profile",
+      "profile": ""
     }
   }
 }
 ```
 
-Before the first resolution, MCP omits `config.dhw_bivalence_point_bound`
-entirely. GraphQL returns `null` for `dhw_bivalence_point_bound`.
+Before the first resolution, MCP and GraphQL return `null` for
+`dhw_outdoor_bivalence_temperature_limit_bound`.
 
 ## Semantic Payload Notes
 
 ### Post-M9 FM5 Contract
 
-`ebus_v1_semantic_fm5_interpretation_get` is no longer a tool: the verdict is a
-member of the eBUS driver namespace `ebusreg`, read with `driver_member_get`,
-and no v2 tool or legacy alias is introduced. Its availability is stated only by the checked
-registration inventory above; this section freezes the response contract. The member returns `null` until the
-first coherent structural classification; it never fabricates `GPIO_ONLY` or
-`ABSENT` during bootstrap. Once available, its target object contains exactly
+The verdict is the value `query.fm5_interpretation` of the eBUS driver namespace
+`ebusreg`, and no v2 tool or legacy alias is introduced. The tool `driver_member_get`
+reads it. Its availability is stated only by the checked
+registration inventory above; this section freezes the response contract. The value
+returns `null` until the first coherent structural classification; it never fabricates
+`GPIO_ONLY` or `ABSENT` during bootstrap. The merged driver writes empty strings where
+this contract says `null`; the
+[open differences](graphql.md#fm5-interpretation-verdict) are not decided. Once available, its target object contains exactly
 `mode`, `degraded_reason`, and `evidence_revision`. Structural `mode` is the
 last coherent classification and does not change on a transient acquisition
 failure. A healthy current `INTERPRETED` result and a fresh coherent `ABSENT`
@@ -1215,39 +1053,24 @@ The older FM5 mode scalar is not a substitute for the degradation verdict.
 - The circuits member of the eBUS driver exposes explicit per-circuit ownership as `managing_device`.
 - `managing_device.role` is always present and is one of `REGULATOR`, `FUNCTION_MODULE`, or `UNKNOWN`.
 - `managing_device.device_id` and `managing_device.address` are populated only when the gateway has ownership evidence for the current topology.
-- `ebus_v1_semantic_system_get` exposes `config.dhw_bivalence_point_bound`
-  (`min_c`, `max_c`, `source`, optional `reason` and `profile`): the range
-  `ebus_v1_semantic_system_set_config` accepts for `dhw_outdoor_bivalence_temperature_limit`.
-  A value outside it is rejected before any bus write. Before the first
-  resolution, MCP omits the bound entirely; GraphQL returns `null`.
-  Empty optional `reason` and `profile` strings are omitted in MCP and
-  `null` in GraphQL. Resolution uses only registry discovery/import metadata,
-  with no bus I/O or on-demand system-information identifier reads. Existing
-  polling does not acquire `0006h` `interface_version` or `0007h`
-  `interface_revision` (the registry identity's API version and revision).
-  Today even the seeded BASV0 identity resolves to `unknown_profile`, so every
-  bound is the policy window `-20..50` with `source: unmatched_policy`.
-  `controller_profile` can appear only after gateway issue
-  [#1034][gateway-bound-discovery]
-  acquires both identifiers in discovery. The bound is resolved from current
-  registry metadata at validation and at publication, and published bounds
-  update on the next system publication. A controller swap at the same
-  address retains the registry identity until that metadata changes, so the
-  identity can be stale. Registry/invoker writes through
-  `ebus_v1_rpc_invoke` have no API qualifier and always apply the unmatched
-  policy. Every numeric configuration write rejects `NaN` and positive or
-  negative infinity before encoding, with `success: false` and no bus request.
-  See [`graphql.md`](./graphql.md) "System Config Write Bounds" for the
-  profile and unmatched-policy rules.
-- `ebus_v1_semantic_system_get` no longer exposes `vr71_circuit_start_index`; that threshold was a gateway heuristic and is not part of the canonical contract.
+- `query.energy_totals` is null until the driver has accepted its first energy
+  point. Energy is not persisted, so this holds after every restart until the first
+  accepted point.
+- The range of `dhw_outdoor_bivalence_temperature_limit` uses only what discovery
+  already knows about the controller; it sends no request on the bus. A controller
+  swapped at the same address keeps the registry identity until that metadata
+  changes, so the identity can be stale. A write through `invoke` always applies the
+  unmatched policy. Every numeric setting rejects `NaN` and infinity before
+  encoding, with `success: false` and no request on the bus. See
+  [System Config Write Bounds](graphql.md#system-config-write-bounds).
 
 [gateway-bound-discovery]:
   https://github.com/Project-Helianthus/helianthus-gateway/issues/1034
 
 ## RPC Method Reference - Vaillant System Plane
 
-Methods available via `ebus_v1_rpc_invoke` on the `system` plane for
-Vaillant/Saunier/AWB controllers.
+Methods that `invoke` of the namespace `ebusreg` reaches on the `system` plane of a
+controller.
 
 ### `read_timer`
 
@@ -1291,13 +1114,10 @@ write). The gateway enforces `allow_dangerous` and idempotency gates.
 
 ## Plane Boundary Note
 
-Vocabulary: the `plane` argument and result of the `ebus_v1_registry_*` tools
-and `ebus_v1_rpc_invoke` name a registry plane, a per-device method bundle of
-the eBUS registry. Where this page calls the payload of one
-`ebus_v1_semantic_*` tool a plane, it means that gateway data family. Neither
-is a plane, a lens or a target projection of the
-[common semantic contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/graph.md),
-and no tool, argument or field name changes.
+Vocabulary: the `plane` argument of `invoke` and the `planes` of a device name a
+registry plane, a per-device method bundle of the eBUS registry. It is not a
+plane, a lens or a target projection of the
+[common semantic contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/graph.md).
 
 - `scan` is treated as a cross-device discovery layer and is not modeled as a
   heat-source class plane.
@@ -1309,7 +1129,7 @@ and no tool, argument or field name changes.
 Helianthus uses MCP as the first integration surface for new capabilities. The
 development order is:
 
-1. MCP prototype and stabilization (`ebus_v1_*` contract)
+1. MCP prototype and stabilization
 2. GraphQL parity after MCP determinism/contract gates are green
 3. Consumer rollout (HA and others) after GraphQL parity
 
@@ -1321,7 +1141,9 @@ The architecture model and gates are documented in:
 
 ## Naming and writable boundary
 
-Only the registered underscore namespace spelling is accepted. The removed `ebus.devices` and `ebus.invoke` names have no replacement aliases. The versioned invoke capability retains its safety, permission, idempotency and replay checks. The removed `eebus_v1_*` tools have their methods in the eeBUS driver namespace `eebusreg`, called with `driver_method_call`.
+Only a registered tool name is accepted; there is no alias. The setter surface with
+its keys and its write authority is described in
+[config-setter-mutation-surface.md](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/config-setter-mutation-surface.md).
 
 The circuit configuration setter accepts these selector-qualified fields under group `0x02`; existing routes, types and bounds are unchanged.
 
@@ -1338,7 +1160,7 @@ F56b is a partial control-withdrawal and width-evidence boundary: `frostProtC` a
 
 ### Accepted system, zone and boiler setter keys
 
-The system, zone and boiler setters accept exactly the keys below as their `field` argument; the system setter method and the MCP boiler setter tool accept the same keys. Each key is the canonical register name of its selector in [the B524 register names](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b524-op02-register-names.csv) or [the native B509 correspondence](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b509-register-name-correspondence.csv). Any other key, a previous spelling included, is rejected before dispatch; there is no alias and no second spelling. The previous spellings remain only in the documentary columns of the register maps. Native meaning remains governed by [the B524 register identities](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524.md) and the B509 correspondence; types and bounds are the existing ones.
+The system, zone and boiler setters accept exactly the keys below as their `field` argument; they are the methods `set_system_config`, `set_zone_config` and `set_boiler_config`. Each key is the canonical register name of its selector in [the B524 register names](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b524-op02-register-names.csv) or [the native B509 correspondence](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/fixtures/b509-register-name-correspondence.csv). Any other key, a previous spelling included, is rejected before dispatch; there is no alias and no second spelling. The previous spellings remain only in the documentary columns of the register maps. Native meaning remains governed by [the B524 register identities](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524.md) and the B509 correspondence; types and bounds are the existing ones.
 
 #### System setter keys
 

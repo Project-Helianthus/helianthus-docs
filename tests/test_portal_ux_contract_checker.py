@@ -161,7 +161,7 @@ def test_rejects_reintroduced_expired_state(clause: str) -> None:
          "The browser may create semantic state from source records."),
         ("Discovery\npermission controls visibility",
          "The browser decides action visibility"),
-        ("`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract.",
+        ("`POST /graphql` endpoint. That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.",
          "B503 endpoint is unspecified."),
         ("The browser obtains the catalog read model only through `POST /graphql/portal/v1`\nand the fixed `PortalCatalogV1` operation.",
          "The browser obtains the catalog read model through an unspecified endpoint."),
@@ -169,8 +169,9 @@ def test_rejects_reintroduced_expired_state(clause: str) -> None:
          "B503 may fall back to the catalog route."),
         ("base `SESSION_BUSY` presentation is neutral.",
          "base `SESSION_BUSY` presentation identifies another client."),
-        ("`vaillantErrorsHistory(target_address:limit:)`", "`vaillantErrorsHistory()`"),
-        ("`vaillantLiveMonitorSession(target_address:)`", "`vaillantLiveMonitorSession()`"),
+        ("`vaillant_errors_history(target_address:limit:)`", "`vaillant_errors_history()`"),
+        ("`vaillant_live_monitor_session(target_address:)`", "`vaillant_live_monitor_session()`"),
+        ("mutation `ebusreg_call`", "root field of each name"),
         (CHECKER.B503_TARGET_CLEANUP_SCOPE,
          "Target-switch cleanup is optional."),
         (CHECKER.B503_ENABLING_CLEANUP,
@@ -924,6 +925,18 @@ def test_rejects_history_without_selected_target_typed_records() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "old,new",
+    (
+        ("returns them as the list `records` of its JSON result,", "returns them as typed GraphQL records,"),
+        ("which the browser decodes from the base64 text in `native` of `ebusreg_call`.",
+         "which the browser reads as GraphQL fields."),
+    ),
+)
+def test_rejects_history_that_is_not_decoded_from_native(old: str, new: str) -> None:
+    rejects(old, new)
+
+
 def test_rejects_history_label_or_aggregate_inference() -> None:
     rejects(
         CHECKER.SELECTED_TARGET_TYPED_HISTORY,
@@ -1092,3 +1105,23 @@ def test_data_rule_kinds_require_reasons(kind, monkeypatch):
 @pytest.mark.parametrize("operation", CHECKER.B503_MAIN_ROUTE_OPERATIONS.splitlines())
 def test_rejects_legacy_target_argument_spelling(operation: str) -> None:
     rejects(operation, operation.replace("target_address:", "targetAddress:"))
+
+
+@pytest.mark.parametrize("operation", CHECKER.B503_MAIN_ROUTE_OPERATIONS.splitlines())
+def test_rejects_retired_operation_name(operation: str) -> None:
+    name = operation.split("`")[1].split("(")[0]
+    head, *tail = name.split("_")
+    retired = head + "".join(word.capitalize() for word in tail)
+    rejects(operation, operation.replace(name, retired))
+
+
+def test_rejects_retired_issuer_token_spelling() -> None:
+    rejects("action:issuer_token:target_address:", "action:issuerToken:target_address:")
+
+
+def test_rejects_a_stable_graduation_claim_before_1_0() -> None:
+    # The operator's decision: every namespace is pre-stable until 1.0.
+    claim = "That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract."
+    required = (*CHECKER.REQUIRED, *CHECKER.B503_ROUTE_SURFACE_PARAGRAPHS)
+    assert not any("graduation" in value or "stable eBUS MCP" in value for value in required)
+    rejects("That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.", claim)

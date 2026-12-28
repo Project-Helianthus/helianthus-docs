@@ -61,7 +61,8 @@ def _rules_file() -> pathlib.Path:
 
 
 # Rule identifiers retain a one-to-one inventory of the prior obligations.
-# The Vaillant obligation file stays with its owner and is read from the public pin.
+# The local obligation file holds the operation names that the eBUS driver serves.
+# Without it, the file of the owner is read from the public pin.
 RULES = json.loads(_rules_file().read_text())
 
 
@@ -137,15 +138,16 @@ REQUIRED = (
     "Discovery\npermission controls visibility",
     _rule("REQUIRED_fragment_18"),
     B503_MAIN_ROUTE_OPERATIONS,
-    "`vaillantCapabilities(target_address:)`",
-    "`vaillantErrors(target_address:)`",
-    "`vaillantServiceCurrent(target_address:)`",
-    "`vaillantErrorHistory(target_address:index:)`",
-    "`vaillantErrorsHistory(target_address:limit:)`",
-    "`vaillantServiceHistory(target_address:index:)`",
-    "`vaillantLiveMonitor(action:issuerToken:target_address:)`",
-    "`vaillantLiveMonitorSession(target_address:)`",
-    "`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP\ngraduation/parity contract.",
+    "`vaillant_capabilities(target_address:)`",
+    "`vaillant_errors(target_address:)`",
+    "`vaillant_service_current(target_address:)`",
+    "`vaillant_error_history(target_address:index:)`",
+    "`vaillant_errors_history(target_address:limit:)`",
+    "`vaillant_service_history(target_address:index:)`",
+    "`vaillant_live_monitor(action:issuer_token:target_address:)`",
+    "`vaillant_live_monitor_session(target_address:)`",
+    "browser sends it with the mutation `ebusreg_call`;",
+    "`POST /graphql` endpoint. That endpoint serves the same driver methods as\nMCP, and both are pre-stable until 1.0.",
     "exclusive operation-to-route\nsplit, not a fallback or compatibility shim.",
     "does not expand the\naccepted #974 catalog/action endpoint.",
     _rule("REQUIRED_fragment_31"),

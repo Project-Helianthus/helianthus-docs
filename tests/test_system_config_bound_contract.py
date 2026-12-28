@@ -65,10 +65,10 @@ CONTRACT = json.loads(
 )
 
 # Numeric policy and MCP examples retain the existing fixture contract.
-CONTRACT["graphql_type"] = "system_config_bound"
+CONTRACT["graphql_type"] = "ebusreg_system_config_bound"
 CONTRACT["graphql_fields"] = {
     "min_c": "Float!", "max_c": "Float!", "narrowed_only": "Boolean!",
-    "source": "String!", "reason": "String", "profile": "String",
+    "source": "String!", "reason": "String!", "profile": "String!",
 }
 
 
@@ -90,17 +90,16 @@ def fields(text, name):
 
 def validate(graphql, mcp, architecture):
     assert fields(graphql, CONTRACT["graphql_type"]) == CONTRACT["graphql_fields"]
-    assert fields(graphql, "system_config")["dhw_bivalence_point_bound"] == (
+    assert fields(graphql, "ebusreg_system_config").get(
+        "dhw_outdoor_bivalence_temperature_limit_bound") == (
         CONTRACT["graphql_type"]
     )
     mutation = section(graphql, "## Mutation Surface (Implemented)")
     assert (
-        "  set_system_config(field: String!, value: String!): config_mutation_result\n"
+        "  ebusreg_call(key: member_key_input!, input: String): tree_method_result\n"
         in mutation
     )
-    assert fields(mutation, "config_mutation_result") == {
-        "success": "Boolean!", "error": "String"
-    }
+    validate_method_result(mutation)
     bound = section(graphql, "### System Config Write Bounds")
     payload = section(mcp, "## System Bound Payload Contract")
     for text in (bound, payload):
@@ -111,18 +110,16 @@ def validate(graphql, mcp, architecture):
         r"```json\n(.*?)\n```", payload, re.S
     )]
     assert examples == CONTRACT["mcp_examples"]
-    objects = [example["config"]["dhw_bivalence_point_bound"]
+    objects = [example["config"]["dhw_outdoor_bivalence_temperature_limit_bound"]
                for example in examples]
-    assert set().union(*(obj.keys() for obj in objects)) == set(
-        CONTRACT["mcp_fields"]
-    )
     for obj in objects:
-        assert {"min_c", "max_c", "source", "narrowed_only"} <= obj.keys()
+        # Every member is always present; an unused text member is empty.
+        assert obj.keys() == set(CONTRACT["mcp_fields"])
         assert CONTRACT["mcp_field_types"] == {"narrowed_only": "boolean"}
         assert type(obj["narrowed_only"]) is bool
         assert obj["narrowed_only"] == (obj["source"] == "controller_profile")
-        assert ("profile" in obj) == (obj["source"] == "controller_profile")
-        assert ("reason" in obj) == (obj["source"] == "unmatched_policy")
+        assert (obj["profile"] != "") == (obj["source"] == "controller_profile")
+        assert (obj["reason"] != "") == (obj["source"] == "unmatched_policy")
     normalized_bound = " ".join(bound.split())
     for alias in ("minC", "maxC", "narrowedOnly"):
         assert not re.search(r"^  " + alias + r":", graphql, re.M)
@@ -184,23 +181,23 @@ def validate(graphql, mcp, architecture):
     validate_intersection_cases(policy, policy_min, policy_max)
     assert '(with `profile` naming the matched identity' in normalized_bound
     assert '(with `reason` one of' in normalized_bound
-    assert ('Before the first resolution, GraphQL returns `null` for '
-            '`dhw_bivalence_point_bound` and MCP omits '
-            '`config.dhw_bivalence_point_bound` entirely.') in normalized_bound
-    assert ('Empty optional `reason` and `profile` strings are `null` in '
-            'GraphQL and omitted in MCP.') in normalized_bound
-    assert ('Before the first resolution, MCP omits '
-            '`config.dhw_bivalence_point_bound` entirely. GraphQL returns '
-            '`null` for `dhw_bivalence_point_bound`.') in normalized_payload
-    assert ('Empty optional `reason` and `profile` strings are omitted in MCP '
-            'and `null` in GraphQL.') in normalized_payload
+    assert ('Before the first resolution, GraphQL and MCP return `null` for '
+            '`dhw_outdoor_bivalence_temperature_limit_bound`.') in normalized_bound
+    assert ('The `reason` of a profile bound and the `profile` of an unmatched '
+            'policy are empty strings in GraphQL and MCP.') in normalized_bound
+    assert ('Before the first resolution, MCP and GraphQL return `null` for '
+            '`dhw_outdoor_bivalence_temperature_limit_bound`.') in normalized_payload
+    assert ('The `reason` of a profile bound and the `profile` of an unmatched '
+            'policy are empty strings in MCP and GraphQL.') in normalized_payload
+    validate_served_names(graphql, mcp)
     inventory = mcp.split("## System Bound Payload Contract", 1)[0]
     for required in (
-        '  - `ebus_v1_semantic_system_set_config`',
+        '  - `set_system_config`\n',
         '`field` and `value`, both strings',
         '`meta.contract`', '`meta.consistency`', '`meta.data_timestamp`',
         '`meta.data_hash`', '`driver_method_call`', '`data.native`',
-        '`{"success":true}`', '`data.error`',
+        '`{"success":true,"error":null}`', '`data.error`',
+        '`success` false and an `error` naming the active bound',
         'top-level `error: null`', 'MCP `isError: false`',
         'controller profile <identity> allows [min, max]',
         'controller identity unmatched (<reason>): conservative policy bound',
@@ -209,6 +206,23 @@ def validate(graphql, mcp, architecture):
     for text in (normalized_bound, " ".join(inventory.split())):
         assert ('controller identity unmatched (<reason>): conservative policy '
                 'bound [-20, 50] applies') in text
+
+
+def validate_method_result(mutation):
+    """The setting method reports its own outcome inside native."""
+    result = fields(mutation, "tree_method_result")
+    assert (result.get("native"), result.get("error")) == ("String", "String")
+    normalized = " ".join(mutation.split())
+    for required in ("`set_system_config`", '`{"success":true,"error":null}`',
+                     "For a refused write `success` is false and `error` has the cause"):
+        assert required in normalized, required
+
+
+def validate_served_names(*texts):
+    """A name that the driver does not serve stays out of the pages."""
+    for text in texts:
+        assert "dhw_bivalence_point" not in text
+        assert "ebus_v1_" not in text
 
 
 def validate_intersection_cases(policy, policy_min, policy_max):
@@ -246,18 +260,19 @@ def test_rejects_removing_graphql_member(field):
 ))
 def test_rejects_restoring_graphql_alias(alias, scalar):
     graphql, mcp, architecture = pages()
-    graphql = graphql.replace("type system_config_bound {",
-        "type system_config_bound {\n  " + alias + ": " + scalar)
+    graphql = graphql.replace("type ebusreg_system_config_bound {",
+        "type ebusreg_system_config_bound {\n  " + alias + ": " + scalar)
     with pytest.raises(AssertionError):
         validate(graphql, mcp, architecture)
 
 
 @pytest.mark.parametrize("old", (
     "min_c", "max_c", "narrowed_only",
-    "Boolean!", "system_config_bound",
-    "set_system_config",
+    "Boolean!", "ebusreg_system_config_bound",
+    "dhw_outdoor_bivalence_temperature_limit_bound",
+    "ebusreg_call", "set_system_config", "empty strings",
     "unknown_register", "unqualified_bound", "invalid_bound",
-    "GraphQL returns `null`", "(with `reason` one of",
+    "GraphQL and MCP return `null`", "(with `reason` one of",
     "v1 clients see no change", "qualified profile", "[-20, 50] applies",
     "policy window `-20..50`", "max(profile min, -20)",
     "min(profile max, 50)",
@@ -271,10 +286,10 @@ def test_rejects_graphql_contract_drift(old):
 
 
 @pytest.mark.parametrize("old", (
-    "dhw_bivalence_point_bound", "narrowed_only", "min_c", "max_c",
+    "dhw_outdoor_bivalence_temperature_limit_bound", "narrowed_only", "min_c", "max_c",
     "source", "reason", "profile", "controller_profile", "unmatched_policy", "unknown_register",
-    "unqualified_bound", "invalid_bound", "MCP omits", "isError: false",
-    "ebus_v1_semantic_system_set_config",
+    "unqualified_bound", "invalid_bound", "MCP and GraphQL return `null`",
+    "isError: false", "empty strings", "set_system_config",
     "driver_method_call", "data.native",
     "v1 clients see no change", "qualified profile", "[-20, 50] applies",
     "policy window `-20..50`", "max(profile min, -20)",
@@ -345,3 +360,26 @@ def test_rejects_architecture_contract_drift(old, new):
     assert old in architecture
     with pytest.raises(AssertionError):
         validate(graphql, mcp, architecture.replace(old, new))
+
+
+@pytest.mark.parametrize("page", (0, 1), ids=("graphql", "mcp"))
+@pytest.mark.parametrize("retired", ("dhw_bivalence_point_bound",
+                                     "ebus_v1_semantic_system_set_config"))
+def test_rejects_name_that_is_not_served(page, retired):
+    # Catches a page that names the bound or the setter as before the driver served them.
+    documents = list(pages())
+    documents[page] += "\nSee `" + retired + "`.\n"
+    with pytest.raises(AssertionError):
+        validate(*documents)
+
+
+@pytest.mark.parametrize("member,value", (("profile", '"profile": ""'),
+                                          ("reason", '"reason": ""')))
+def test_rejects_omitted_empty_member(member, value):
+    # Catches an example that omits a text member which the driver always writes.
+    graphql, mcp, architecture = pages()
+    assert mcp.count(value) == 1
+    changed = re.sub(r",\s*" + re.escape(value) + r"|" + re.escape(value) + r",\s*", "", mcp, count=1)
+    assert value not in changed
+    with pytest.raises(AssertionError):
+        validate(graphql, changed, architecture)

@@ -58,7 +58,7 @@
     },
     {
       "assignment": "REQUIREMENTS",
-      "value": "Recognize only hooks implemented by this host at their supported versions.\nUnknown hook names and unsupported versions fail explicitly. The reserved\nfuture names are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **all hook\ndeclarations currently fail**, including these names, because none is\nimplemented. Reserving a name is not accepting a nonfunctional control.\nRegistration and common lifecycle control contain no protocol, vendor or family\nswitch and perform no endpoint I/O or semantic declaration."
+      "value": "Recognize only hooks implemented by this host at their supported versions.\nUnknown hook names and unsupported versions fail explicitly. The reserved\nnames are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **each is admitted\nonce, at version `1`**, on every direction and in any combination. A name that\noccurs twice is refused. Declaring a name does not bind its surface; the host\nbinds the surfaces of the [driver host](driver-host-composition.md#hook-surfaces).\nRegistration and common lifecycle control contain no protocol, vendor or family\nswitch and perform no endpoint I/O or semantic declaration."
     },
     {
       "assignment": "REQUIREMENTS",
@@ -74,7 +74,7 @@
     },
     {
       "assignment": "REQUIREMENTS",
-      "value": "Use synthetic southbound, northbound and both-role descriptors. Require zero\nfactory calls, semantic declarations, endpoint calls and state mutation for\nnoncanonical or duplicate DriverID, invalid direction/disposition, missing native\nreference fields or adapter, duplicate sources, hub ownership collision, unknown\nhook and unsupported hook version. Mutating caller-owned descriptors after freeze\nmust not alter the registry. Permute registration order and assert sorted,\ncoherent list/get views, including disabled entries, with no provider calls.\nProve registration/control packages import no protocol package and that the\nproduction composition registers only `ebus.primary`. These are gateway test\nobligations, not executed tests or wire-evidence claims in this prose slice."
+      "value": "Use synthetic southbound, northbound and both-role descriptors. Require zero\nfactory calls, semantic declarations, endpoint calls and state mutation for\nnoncanonical or duplicate DriverID, invalid direction/disposition, missing native\nreference fields or adapter, duplicate sources, hub ownership collision, unknown\nhook and unsupported hook version. Mutating caller-owned descriptors after freeze\nmust not alter the registry. Permute registration order and assert sorted,\ncoherent list/get views, including disabled entries, with no provider calls.\nProve registration/control packages import no protocol package and that the\nfirst production composition registers only `ebus.primary`. These are gateway test\nobligations, not executed tests or wire-evidence claims in this prose slice."
     },
     {
       "assignment": "S5_REQUIREMENTS",
@@ -82,7 +82,7 @@
     },
     {
       "assignment": "S5_REQUIREMENTS",
-      "value": "The existing Portal contribution key is `{DriverID, Generation}` with no source\nepoch, while driver generation restarts in each epoch. DM-HOOKS must supply a\nper-DriverID monotonic contribution generation or an epoch-aware key before\ncontributions can safely span epoch succession. G5 registration does not solve\nthat limitation or implement Portal, MCP, setup, semantic or evidence hooks.\nS5 sidecar migrations, shared-asset source isolation/LIFE-22 and the universal\npublic SPI remain deferred; this slice closes none of them."
+      "value": "The existing Portal contribution key is `{DriverID, Generation}` with no source\nepoch, while driver generation restarts in each epoch. A contribution can safely\nspan epoch succession only with a\nper-DriverID monotonic contribution generation or an epoch-aware key. The host\nuses the first: it publishes the Portal page of an instance with a generation\nlater than every one the running gateway published for that `DriverID`. The host\nwithdraws the page when the instance stops. Shared-asset\nsource isolation/LIFE-22 stays with its owner; this section does not close it."
     }
   ]
 }

@@ -89,18 +89,22 @@ def _validate_tool_names(tools: str, registration) -> None:
 
 def _validate_system_members(graphql: str) -> None:
     system_members = {
-        "system_state": (
+        "ebusreg_system_state": (
             "system_off", "water_pressure", "flow_temperature", "outdoor_temperature",
-            "outdoor_temperature_avg24h", "maintenance_due",
-            "hwc_cylinder_temperature_top", "hwc_cylinder_temperature_bottom",
+            "outdoor_temperature_daily_average", "maintenance_active",
+            "dhw_cylinder_top_temperature", "dhw_cylinder_bottom_temperature",
         ),
-        "system_config": (
-            "adaptive_heating_curve_enabled", "alternative_point",
-            "heating_outdoor_bivalence_temperature_limit", "dhw_bivalence_point",
-            "dhw_bivalence_point_bound", "hc_emergency_temperature",
-            "hwc_max_flow_temp_desired", "room_humidity_limit_maximum",
+        "ebusreg_system_config": (
+            "adaptive_heating_curve_enabled", "heating_outdoor_alternative_temperature_limit",
+            "heating_outdoor_bivalence_temperature_limit",
+            "dhw_outdoor_bivalence_temperature_limit",
+            "dhw_outdoor_bivalence_temperature_limit_bound",
+            "heating_flow_temperature_setpoint_maximum_at_heat_pump_fault",
+            "dhw_flow_temperature_setpoint_maximum", "room_humidity_limit_maximum",
+            "maintenance_date", "installer_name", "installer_phone_number",
+            "installer_access_code",
         ),
-        "system_properties": (
+        "ebusreg_system_properties": (
             "hydraulic_scheme_code", "functional_module_configuration_code",
         ),
     }
@@ -135,11 +139,13 @@ def validate_api_pages(root: Path) -> None:
 def _validate_graphql_names(graphql: str) -> None:
     _validate_system_members(graphql)
     # Scope the value assertions to the zone object, preserving distinct DHW meaning.
-    zone = re.search(r"type zone_state\s*\{([^}]+)\}", graphql)
+    zone = re.search(r"type ebusreg_zone_state\s*\{([^}]+)\}", graphql)
     if zone is None:
-        raise ValueError("zone_state declaration missing")
+        raise ValueError("ebusreg_zone_state declaration missing")
     fields = re.findall(r"^\s*(\w+)\s*:", zone[1], re.M)
-    if fields != ["zone_room_temperature", "zone_room_humidity"]:
+    if fields != ["heating_demand_pct", "hvac_action", "zone_room_humidity",
+                  "zone_room_temperature", "zone_special_function_mode",
+                  "zone_valve_position"]:
         raise ValueError("zone value spelling or membership differs")
     for old in ("ZoneState", "ZoneConfig", "semanticSnapshot", "assetIds"):
         if re.search(r"\b" + old + r"\b", graphql):

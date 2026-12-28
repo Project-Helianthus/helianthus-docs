@@ -6,10 +6,14 @@ epoch policy D1/A2 and D5 recovery mechanism for gateway issue
 PRs 0a/0b and amendments A1–A6, covering S0/S5, S1/S2, S3, S4/S6/S7 and CTL-01–CTL-19.
 A5 is implemented as an internal service for lifecycle-only `ebus.primary` only by
 [gateway PR #1241](https://github.com/Project-Helianthus/helianthus-gateway/pull/1241).
-The first external ordinary-MCP contract below is pending gateway PR 2.
+The first external ordinary-MCP contract below is implemented by gateway PR 2.
 Internal service/write-ahead recovery exists; direct G4 publishers still have
 an in-memory journal, which alone supplies no process-loss recovery. This page
 claims no hardware validation or universal provider SPI.
+
+The five lifecycle tools `helianthus_runtime_{list,get,start,stop,restart}` serve every
+registered driver. All drivers run in one SemReg host; see
+[driver host composition](driver-host-composition.md).
 
 The companion [gateway runtime/driver contract](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/docs/architecture/runtime-driver-provider-contract-v1.md)
 owns the provider SPI and CTL/LIFE vectors. The final G5 operator decisions
@@ -28,9 +32,10 @@ lookup are superseded by this page; the amended control error enum includes
 This registration companion is the partial slice tracked by
 [docs issue #652](https://github.com/Project-Helianthus/helianthus-docs-ebus/issues/652).
 It must merge before or with gateway PR 1. Compiled driver packages live in the
-gateway repository. The gateway owns descriptor format `v1`; DM-HOOKS owns
-future hook schemas and implementations. This is a gateway-internal typed
-registration boundary, not delivery of a universal public provider SPI.
+gateway gateway repository. The gateway owns descriptor format `v1` and the surfaces of
+the hooks. This is a gateway-internal typed registration boundary. The public
+interface that a hosted driver implements is SemReg's; see
+[driver host composition](driver-host-composition.md).
 
 Every descriptor contains the following immutable registration material:
 
@@ -42,7 +47,7 @@ Every descriptor contains the following immutable registration material:
 | `NativeContractRef` | Nonempty `Owner`, `Contract` and `Version`, naming the public native owner, owner-defined contract and exact supported version/revision; sanitized, with no endpoint, credential, raw payload or handle |
 | Lifecycle adapter | Typed factory plus Runtime binding over DriverManager; registration stores the adapter without invoking it |
 | Owned `SourceID` set | Stable configured source identities, each exclusively owned by one driver across the entire descriptor set and existing hub ownership |
-| Hook declarations | Optional versioned declarations; an empty set is required by this first host |
+| Hook declarations | Optional versioned declarations; an empty set is valid on every direction |
 
 Direction expresses supported roles. It grants no forwarding, native operation,
 publication, write permission, profile qualification or evidence grade.
@@ -64,16 +69,17 @@ rejected registration never grants admission.
 
 Recognize only hooks implemented by this host at their supported versions.
 Unknown hook names and unsupported versions fail explicitly. The reserved
-future names are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **all hook
-declarations currently fail**, including these names, because none is
-implemented. Reserving a name is not accepting a nonfunctional control.
+names are `mcp`, `setup`, `portal`, `semantic` and `evidence`; **each is admitted
+once, at version `1`**, on every direction and in any combination. A name that
+occurs twice is refused. Declaring a name does not bind its surface; the host
+binds the surfaces of the [driver host](driver-host-composition.md#hook-surfaces).
 Registration and common lifecycle control contain no protocol, vendor or family
 switch and perform no endpoint I/O or semantic declaration.
 
-The [northbound output hook](northbound-output-hook.md) is the one narrowing of
-the paragraph above: a northbound descriptor may declare the single hook name
-`output` at hook version `1`. Every other hook name, every other version of
-`output` and every other descriptor direction still fails as stated above.
+The [northbound output hook](northbound-output-hook.md) owns the one other hook
+name: a northbound descriptor may declare `output` alone at hook version `1`.
+`output` beside a reserved name, twice, at every other version or on every other
+descriptor direction is refused.
 
 List/get read only the frozen registry and cached lifecycle state. List returns
 all configured drivers sorted bytewise by `DriverID`, independent of registration
@@ -127,14 +133,14 @@ hook and unsupported hook version. Mutating caller-owned descriptors after freez
 must not alter the registry. Permute registration order and assert sorted,
 coherent list/get views, including disabled entries, with no provider calls.
 Prove registration/control packages import no protocol package and that the
-production composition registers only `ebus.primary`. These are gateway test
+first production composition registers only `ebus.primary`. These are gateway test
 obligations, not executed tests or wire-evidence claims in this prose slice.
 
 The repository check `python3 scripts/check_runtime_driver_registration.py`
 guards the registration documentation clauses above. It does not execute the
 gateway acceptance obligations or establish native wire behavior.
 
-## S5: deferred managed adapters and DM-HOOKS
+## S5: managed adapters and driver hooks
 
 Later managed sidecars must use this same validated registration path with their
 own direction, native contract and exclusively owned sources. Each migration
@@ -148,12 +154,13 @@ family's state. Synthetic isolation fixtures use separate assets under the
 current one-source-per-asset constraint.
 
 The existing Portal contribution key is `{DriverID, Generation}` with no source
-epoch, while driver generation restarts in each epoch. DM-HOOKS must supply a
-per-DriverID monotonic contribution generation or an epoch-aware key before
-contributions can safely span epoch succession. G5 registration does not solve
-that limitation or implement Portal, MCP, setup, semantic or evidence hooks.
-S5 sidecar migrations, shared-asset source isolation/LIFE-22 and the universal
-public SPI remain deferred; this slice closes none of them.
+epoch, while driver generation restarts in each epoch. A contribution can safely
+span epoch succession only with a
+per-DriverID monotonic contribution generation or an epoch-aware key. The host
+uses the first: it publishes the Portal page of an instance with a generation
+later than every one the running gateway published for that `DriverID`. The host
+withdraws the page when the instance stops. Shared-asset
+source isolation/LIFE-22 stays with its owner; this section does not close it.
 
 ## A2: explicit restart and start after stop
 
@@ -274,8 +281,8 @@ This bridge companion is the partial slice tracked by
 Publish A3/A4 and S4/S6/S7 before gateway manager/composition changes. Final
 D1/D2/D3/D5 are settled as described on this page; they are not open choices
 from the earlier issue draft. **A5 is implemented internally** for
-`ebus.primary` by the merged gateway composition. Public lifecycle tools remain
-pending PR 2 under [the D4 MCP contract](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4).
+`ebus.primary` by the merged gateway composition. The public lifecycle tools are
+implemented under [the D4 MCP contract](../api/mcp.md#g5-runtime-lifecycle-mcp-contract-d4).
 That status supplies no universal provider SPI or hardware-validation claim.
 
 ### Source ownership without semantic assets
@@ -413,8 +420,8 @@ Characterize bus/identification-evidence MCP tools and GraphQL fields across
 STOP→START, preserving shapes, retained-record meaning and classification.
 There is no bus-tool reclassification or closure of
 [gateway #1020](https://github.com/Project-Helianthus/helianthus-gateway/issues/1020).
-The reserved `evidence` hook remains unimplemented and declaring it fails
-registration. This contract does not turn process stores into driver hooks.
+The `evidence` hook reads one native attribute of the host tree. This contract
+does not turn process stores into driver hooks.
 
 [gateway #1021](https://github.com/Project-Helianthus/helianthus-gateway/issues/1021)
 and DM-RAW retain the later move of stores, observers and deduplicator behind
@@ -626,7 +633,7 @@ This amendment is the partial slice tracked by
 It replaces the companion's unimplemented receipt and idempotency-record design,
 including its request/result types, S1/S3 rules and CTL-03–CTL-11 expectations.
 A5 is implemented as an internal service for `ebus.primary` only, not a
-universal provider SPI; the external ordinary-MCP slice remains pending.
+universal provider SPI; the external ordinary-MCP slice is implemented.
 The choices below are
 selected implementation bounds, with no remaining operator checkpoint.
 

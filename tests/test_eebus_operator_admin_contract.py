@@ -226,23 +226,20 @@ def test_mcp_graphql_and_ha_expose_one_fm5_verdict() -> None:
     graphql = _normalized(GRAPHQL)
     ha = _normalized(HA)
     for required in (
-        "`ebus_v1_semantic_fm5_interpretation_get`",
+        "The verdict is the value `query.fm5_interpretation` of the eBUS driver namespace `ebusreg`",
         "`mode`, `degraded_reason`, and `evidence_revision`",
         "no v2 tool or legacy alias is introduced",
         "Its availability is stated only by the checked registration inventory above",
     ):
         assert required in mcp
-    implemented_mcp = MCP.read_text(encoding="utf-8").split(
-        "## Semantic Payload Notes", maxsplit=1
-    )[0]
-    # The checked registration inventory is a separate, machine-compared
-    # statement; this assertion covers the legacy narrative tool lists only.
-    inventory_start = implemented_mcp.index("### Checked registration inventory")
-    inventory_end = implemented_mcp.index("mcp-inventory:end")
-    narrative_mcp = implemented_mcp[:inventory_start] + implemented_mcp[inventory_end:]
-    assert "ebus_v1_semantic_fm5_interpretation_get" not in narrative_mcp
+    # The verdict has no tool of its own, so neither page names one.
+    for page in (mcp, graphql):
+        assert "ebus_v1_semantic_fm5_interpretation_get" not in page
+        assert "Pending gateway implementation" not in page
     for required in (
-        "Status:** Pending gateway implementation",
+        "Status:** Served by the eBUS driver, with the open differences below",
+        "The type is `ebusreg_fm5_interpretation!`: a record whose three fields are empty strings",
+        "`fm5_semantic_mode` is `ABSENT` before the first classification",
         "fm5_interpretation: fm5_interpretation",
         "nullable until the first coherent structural classification",
         "must not synthesize `GPIO_ONLY` or `ABSENT`",
@@ -291,9 +288,16 @@ def test_portal_and_mcp_keep_pairing_and_cold_start_fail_closed() -> None:
         assert required in mcp
 
 
-def test_target_portal_fields_do_not_claim_current_availability() -> None:
+def test_portal_fields_state_that_they_are_served() -> None:
     contract = _normalized(CONTRACT)
     portal = _normalized(PORTAL)
     assert "These additive surfaces are pending" in contract
-    assert "post-M9 target field, pending gateway implementation" in portal
-    assert "not claims about current runtime availability" in portal
+    # The Portal fields are served; the earlier status must not come back.
+    assert "post-M9 target field" not in portal
+    assert "not claims about current runtime availability" not in portal
+    for required in (
+        "`fm5_semantic_degraded_reason`: explicit closed acquisition-health reason",
+        "`fm5_semantic_evidence_revision`: opaque revision binding",
+        "it is `null` while there is no reason",
+    ):
+        assert required in portal

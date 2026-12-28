@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 
 from markdown_it import MarkdownIt
 import pytest
@@ -12,6 +14,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENT = ROOT / "api/semantic-snapshot-read.md"
+SHARED_VIEW_URL = (
+    "https://github.com/Project-Helianthus/helianthus-gateway/blob/main/"
+    "internal/semanticview/view.go"
+)
 
 # Keep normative clauses together so changing a bound or weakening a rejection
 # requires an explicit contract-test change. Line wrapping is immaterial.
@@ -19,7 +25,9 @@ CLAUSES = (
     """Require 1–32 distinct asset IDs, each at most 256 UTF-8 bytes and valid as
     SemReg `AssetID`. Reject duplicates, nulls, unknown arguments, wildcards,
     native locators and empty selection as `INVALID_ARGUMENT`. IDs are compared
-    byte-for-byte, without trimming, case folding or protocol interpretation.""",
+    byte-for-byte, without trimming, case folding or protocol interpretation.
+    The count is the bound of the merged gateway for one request, not a rule of
+    SemReg. This read does not list assets;""",
     """All GraphQL aliases in one operation share that capture and one
     wall TimePoint and clock-domain coordinates as defined below; take the union
     of their selected IDs before capture.
@@ -122,9 +130,8 @@ CLAUSES = (
     """GraphQL uses the existing snake_case JSON member names recursively, leaving
     already single-word members unchanged.""",
     """`meta.contract` is `{name: "helianthus-ebus-mcp", major: 1, minor: 0}`;
-    `meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`, as on the existing
-    SemReg-backed PV tool. This tool takes only `asset_ids`: it does not accept the
-    legacy `LIVE`/`SNAPSHOT` consistency selector or a replay snapshot ID.""",
+    `meta.consistency.mode` is `EVALUATED_SEMREG_PUBLICATION`. This tool takes only
+    `asset_ids`: it accepts no consistency selector and no replay snapshot ID.""",
     """Request failures have null `data` and the existing error object members
     `code`, `message`, `retriable`, `source_layer`; messages are sanitized and
     `source_layer` is `gateway`. Invalid input, conflict and overflow are not
@@ -229,6 +236,40 @@ def validate_contract(text: str) -> None:
                 "data_hash": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
             },
         }
+
+
+@pytest.mark.parametrize("broken_link", [False, True], ids=["absolute", "relative"])
+def test_pages_checker_requires_absolute_shared_view_link(tmp_path: Path, broken_link: bool) -> None:
+    site = tmp_path / "site"
+    snapshot = site / "api/semantic-snapshot-read/index.html"
+    snapshot.parent.mkdir(parents=True)
+    (site / "index.html").write_text(
+        '<link rel="canonical" href="https://project-helianthus.github.io/helianthus-docs/">'
+        "<h1>Helianthus eBUS Documentation</h1>", encoding="utf-8",
+    )
+    (site / "css").mkdir()
+    (site / "css/base.css").touch()
+
+    html = MarkdownIt("commonmark").render(DOCUMENT.read_text(encoding="utf-8"))
+    href = f'href="{SHARED_VIEW_URL}"'
+    assert href in html
+    if broken_link:
+        html = html.replace(href, 'href="internal/semanticview/view.go"')
+    edit_link = (
+        '<a href="https://github.com/Project-Helianthus/helianthus-docs/blob/main/'
+        'api/semantic-snapshot-read.md">Edit on GitHub</a>'
+    )
+    snapshot.write_text(edit_link + html, encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / ".github/check_pages_site.py"), str(site)],
+        capture_output=True, text=True,
+    )
+    if broken_link:
+        assert result.returncode == 1
+        assert result.stderr.strip() == "code link was not kept as an absolute GitHub URL"
+    else:
+        assert result.returncode == 0, result.stderr
 
 
 def test_semantic_snapshot_read_contract() -> None:
@@ -416,3 +457,22 @@ def test_semantic_snapshot_read_rejects_graphql_member_renaming(member: str) -> 
 def test_expiry_availability_spelling_is_preserved() -> None:
     text = DOCUMENT.read_text(encoding="utf-8")
     assert "availability is respectively `available`, `degraded`, `degraded`, `unavailable`" in text
+
+
+def test_selection_promises_no_unlimited_read() -> None:
+    """The page states the bound of the gateway and no listing of all assets."""
+    text = " ".join(DOCUMENT.read_text(encoding="utf-8").split())
+    assert not re.search(r"any number of asset|without (?:a )?limit|list(?:s|ing)? (?:of )?all assets", text)
+    assert text.count("1–32 distinct asset IDs") == 1
+    assert text.count("32-asset bound") == 1
+
+
+def test_examples_use_registered_units_and_dimensions() -> None:
+    text = DOCUMENT.read_text(encoding="utf-8")
+    rows = {line.split("`")[1]: line for line in text.splitlines()
+            if line.startswith("| ") and "helianthus.pack." in line}
+    cells = {pack: row.split(" | ")[-1] for pack, row in rows.items()}
+    assert "not `unit.percent`" in cells["helianthus.pack.storage"]
+    assert "The unit of `storage.state.soc` is `unit.ratio`." in text
+    assert cells["helianthus.pack.thermal"].startswith("`unit.kelvin`, not `unit.celsius` (")
+    assert cells["helianthus.pack.thermal"].endswith("/ `thermal.dimension.zone` |")

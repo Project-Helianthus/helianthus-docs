@@ -8,6 +8,77 @@ Portal API is exposed by `helianthus-gateway` as an additive HTTP surface.
 - Versioned API base: `/portal/api/v1`
 - Current UX is capability-driven (status cards + enabled sections) and does not expose milestone placeholder labels.
 
+The Portal shows two kinds of content and keeps them apart:
+
+| Content | Source |
+| --- | --- |
+| Resources, relations and values of the installation | SemReg, through the [semantic graph reads](semantic-graph-read.md) |
+| Native registry views, registers and service pages of a driver | The [namespace of the driver](graphql.md#driver-namespaces) |
+
+## Navigation
+
+The navigation comes from SemReg (PTL-1). The Portal host and the drivers define no
+plane, lens or perspective of their own.
+
+- The first entry is the installation tree. The other entries are the lenses and planes
+  of the element catalog, which the Portal reads with `semantic_element_catalog`.
+- The content of a lens entry is the lens result, read with `semantic_lens` from the
+  root resources of the lens. The installation tree and the plane entries follow the
+  relations from the sites, read with `semantic_traversal`.
+- A resource is keyed by its `resource_id` (PTL-3). Two assets of the same kind are two
+  resources.
+- A partial result is marked as partial. A relation that is not current is marked as
+  such.
+- A quantity is shown in a display unit. Its value and unit in SI stay visible in the
+  detail.
+
+The SemReg packs also hold 32 presentation descriptors for the Portal. They are not
+part of the graph and are not in a lens result (PTL-4). The operation
+`PortalTargetReportV1` of `POST /graphql/portal/v1` returns them in
+`portalTargetReportV1`: `target_id` is `target:portal`, and each descriptor has `pack`,
+`id`, `version`, `disposition` and `reason`.
+
+The pages of the registry devices, their planes and their projections show native
+registry views of the eBUS driver. They are not graph content (NTV-1).
+
+The service pane of an eBUS device finds the `vaillant_*` methods of the eBUS driver
+through `tree_list` and calls them with `ebusreg_call`. The target contract below names
+these calls with an earlier spelling; `scripts/check_portal_ux_contract.py` still
+requires that text.
+
+## Driver contributions
+
+A driver adds its own elements to the Portal without a change in the gateway. It
+describes a page as a manifest of the contract
+`helianthus.gateway.portal-contribution/v1`; see
+[the Portal page of a driver](../architecture/driver-host-composition.md#the-portal-page-of-a-driver).
+The gateway publishes the page while the instance runs and withdraws it when the
+instance stops.
+
+| Member of the manifest | Content |
+| --- | --- |
+| `contract`, `manifest_id`, `manifest_version` | The contract and the identity of the manifest |
+| `contributor` | `driver_id` and `native_contract` with `owner`, `contract` and `version` |
+| `requires` | `semantic_kernel` and the `packs` that the manifest uses |
+| `groups` | Labelled groups for one resource context |
+| `fields` | Values, each by exact field, service, capability and unit reference |
+| `views` | `renderer`, `slot`, `field_ids` and `diagnostic_ids`. The slot is `lens`, with the identifier of a catalog lens, or `native_diagnostics` |
+| `actions` | Semantic operations or native actions |
+| `diagnostics` | Native members of the driver namespace: `member_id` and `kind`, `field` or `action` |
+
+A renderer is one of `summary`, `field_table`, `relationship_graph`, `state_strip`,
+`timeline`, `evidence_table` and `session_controls`. A manifest carries labels and
+order only: no script, address, query, register or decoding (PTL-2). A manifest that
+is not valid is put in quarantine, and the pages of the other drivers stay.
+
+Examples:
+
+| Page | Described by | Uses |
+| --- | --- | --- |
+| Register Explorer and standard services | eBUS driver | The methods `explorer_*` and `standard_*`, and the adapter information `query.adapter_hardware_info` |
+| Instance pages of inverters, batteries and chargers | Modbus driver | Published values and the instance status |
+| Pairing | A page of the Portal | The pairing and administration methods of the namespace `eebusreg` |
+
 ## Contribution-Driven Portal Contract V1 (INT-10 Target)
 
 This section freezes the public browser contract required for the Vaillant B503
@@ -38,9 +109,10 @@ route, no dual semantic publication, and no direct MCP/native fallback.
 The host does not use a central vendor switch or an arbitrary-English parser to
 recover a contribution, field state, or action meaning.
 
-The catalog is a Gateway-composed, immutable snapshot. Its five domain entries
-are exactly `Thermal/HVAC`, `PV`, `Storage/BMS`, `EVSE`, and
-`Infrastructure`. A domain without an admitted contribution is truthfully
+The catalog is a Gateway-composed, immutable snapshot. It has one domain entry for
+each pack that exists in SemReg: `Thermal/HVAC`, `PV`, `Storage/BMS`, `EVSE`, and
+`Infrastructure`, and also `Energy management` and `Equipment`. A pack that is added
+later gets its own entry. A domain without an admitted contribution is truthfully
 absent or unavailable; a missing field is never displayed as zero. A valid new
 fixture contribution must render through the same generic catalog path. It
 must not require a vendor switch, a product branch, or compatibility logic in
@@ -111,18 +183,24 @@ strip and current-owner live-monitor READ/DISABLE controls remain admitted;
 the browser admits no second Enable and no other `UNKNOWN` presentation gains
 B503 tabs or actions. Target selection is resource-scoped.
 Every target-bearing B503 read or session request uses only the main public
-`POST /graphql` endpoint. That endpoint is protected by the stable eBUS MCP
-graduation/parity contract. These operations are not `PortalCatalogV1` or
+`POST /graphql` endpoint. That endpoint serves the same driver methods as
+MCP, and both are pre-stable until 1.0. These operations are not `PortalCatalogV1` or
 `PortalActionInvokeV1` operations, and they do not call `/graphql/portal/v1`:
 
-- `vaillantCapabilities(target_address:)`
-- `vaillantErrors(target_address:)`
-- `vaillantServiceCurrent(target_address:)`
-- `vaillantErrorHistory(target_address:index:)`
-- `vaillantErrorsHistory(target_address:limit:)`
-- `vaillantServiceHistory(target_address:index:)`
-- `vaillantLiveMonitor(action:issuerToken:target_address:)`
-- `vaillantLiveMonitorSession(target_address:)`
+- `vaillant_capabilities(target_address:)`
+- `vaillant_errors(target_address:)`
+- `vaillant_service_current(target_address:)`
+- `vaillant_error_history(target_address:index:)`
+- `vaillant_errors_history(target_address:limit:)`
+- `vaillant_service_history(target_address:index:)`
+- `vaillant_live_monitor(action:issuer_token:target_address:)`
+- `vaillant_live_monitor_session(target_address:)`
+
+Each name is a [method](graphql.md#calling-a-method) of the eBUS driver. The
+browser sends it with the mutation `ebusreg_call`; the names in parentheses are the
+members of its JSON input. `input` is base64 of that JSON object. The answer has no
+typed fields for the result: `native` is base64 of the JSON result, and the browser
+decodes it.
 
 The catalog/action route and the B503 route are an exclusive operation-to-route
 split, not a fallback or compatibility shim. The B503 route does not expand the
@@ -140,7 +218,7 @@ the locally initiated pending enable attempt.
 An `ACTIVE` prior target receives an immediate target-specific
 disable using its locally held issuer token. For an
 `ENABLING` prior target, the browser registers cleanup at switch time under the
-exact `(targetAddress, localEnableAttemptID, presentationEpoch)` tuple and
+exact `(target_address, localEnableAttemptID, presentationEpoch)` tuple and
 uses a fresh browser-local opaque `localEnableAttemptID` allocated before
 dispatch and never reused. It
 dispatches a target-specific disable immediately only when that same attempt
@@ -193,8 +271,8 @@ session strip. The strip states are `Idle`, `Enabling`, `Active`, and
 `Refreshing`, and `Disabled`. `Refreshing` means an epoch refresh holds the
 ownership gate; the already-admitted triggering request remains pending and
 new bus-facing live-monitor reads/actions are busy. Status-only
-`vaillantCapabilities(target_address:)` and
-`vaillantLiveMonitorSession(target_address:)` queries remain available to observe
+`vaillant_capabilities(target_address:)` and
+`vaillant_live_monitor_session(target_address:)` queries remain available to observe
 availability and session completion. Refresh success returns `Active` and
 completes a triggering read with exactly one native operation result, or
 dispatches a triggering current-owner disable exactly once after its frame
@@ -255,8 +333,8 @@ When a selected target has Gateway session state `Refreshing` with `owned:true`,
 the session strip remains observable alongside temporarily `UNKNOWN` capability.
 It is status-only: the section-projection card, B503 tabs, and every new
 bus-facing B503 read/action remain unavailable while Gateway reports
-`Refreshing`. Only the status-only `vaillantCapabilities(target_address:)` and
-`vaillantLiveMonitorSession(target_address:)` queries remain available during
+`Refreshing`. Only the status-only `vaillant_capabilities(target_address:)` and
+`vaillant_live_monitor_session(target_address:)` queries remain available during
 that state. If the triggering READ succeeds and rebinds the same target and
 issuer token into `Active` with `owned:true`, the bounded current-owner
 READ/DISABLE exception above resumes immediately under `UNKNOWN`; it does not
@@ -287,8 +365,10 @@ epoch; a completion may mutate presentation only when both its target address
 and captured epoch still match, otherwise it is discarded.
 
 The available state includes Errors, Service, History, and Live-Monitor tabs.
-The History tab uses the typed B503 history GraphQL records for the selected
-target and has `data-role="vaillant-b503-tab-history"`; it does not infer
+The History tab uses the B503 history records for the selected target. The method
+`vaillant_errors_history` returns them as the list `records` of its JSON result,
+which the browser decodes from the base64 text in `native` of `ebusreg_call`. The
+tab has `data-role="vaillant-b503-tab-history"`; it does not infer
 history from labels or retained aggregate data. The section-projection card
 uses `data-role="projection-b503-card"` only for `AVAILABLE` B503 capability.
 
@@ -302,7 +382,7 @@ operator confirmation.
 ### Required implementation checks
 
 Gateway #552 must mechanically check the five rows above, target invalidation,
-projection card admission, session ownership/nav-away cleanup, typed history,
+projection card admission, session ownership/nav-away cleanup, decoded history records,
 AD02 banner, keyboard/accessibility, reconnect/error, and frontend epoch
 rollover. The stable B503 selectors and contract wording are checked in this
 repository by `scripts/check_portal_ux_contract.py` and
@@ -327,9 +407,10 @@ physical validation.
 This page owns the frozen Portal-specific observe-first contract after merged
 `ISSUE-GW-14`.
 
-- GraphQL owns domain aggregate contracts (`zones`, `dhw`, `energy_totals`,
-  `watch_summary`, `bus_summary`, `bus_messages`, `bus_periodicity`) and
-  cross-surface schema semantics.
+- GraphQL owns the aggregate records (`zones`, `dhw`, `energy_totals`,
+  `watch_summary`, `bus_summary`, `bus_messages`, `bus_periodicity`), which are
+  fields of the [eBUS view](graphql.md#the-ebus-view), and cross-surface schema
+  semantics.
 - Portal API/SSE own Portal-specific transport/bootstrap/presentation behavior:
   endpoint names under `/portal/api/v1/*`, capability flags, stream/timeline/
   provenance/snapshots/session flows, and bus-panel state mapping.
@@ -375,6 +456,11 @@ Home Assistant uses the same gateway-owned pairing boundary. Portal and Home
 Assistant pairing remain functional without an eeBUS-specific authentication
 layer; neither consumer receives direct store, socket, or transport ownership.
 
+The page `Pairing` calls the methods of the driver namespace `eebusreg` through
+`/graphql`: it opens and closes the pairing window, selects, connects, confirms,
+cancels, retries and removes a partner, and browses the topology of a connected
+partner. Without a running driver it says that no driver serves pairing.
+
 ## Core Endpoints
 
 ### `GET /portal/api/v1/health`
@@ -400,6 +486,12 @@ Example response:
 
 ```json
 {
+  "portal_read": {
+    "base_path": "/portal/",
+    "snapshot_operation": "semantic_snapshot",
+    "stream_endpoint": null,
+    "unavailable_operations": []
+  },
   "capabilities": {
     "registry": true,
     "semantic": true,
@@ -411,11 +503,16 @@ Example response:
     "provenance": true,
     "snapshots": true,
     "snapshot_diff": true,
+    "snapshot_view": true,
     "sessions": true,
-    "issue_builder": true
+    "issue_builder": true,
+    "migration": false,
+    "semantic_pv": false,
+    "semantic_storage": false
   },
   "endpoints": {
     "graphql": "/graphql",
+    "portal_catalog": "/graphql/portal/v1",
     "snapshot": "/snapshot",
     "subscriptions": "/graphql/subscriptions",
     "mcp": "/mcp",
@@ -428,11 +525,14 @@ Example response:
     "capture": "/portal/api/v1/snapshots/capture",
     "retention": "/portal/api/v1/snapshots/retention",
     "snapshot_diff": "/portal/api/v1/snapshots/diff",
+    "snapshot_view": "/portal/api/v1/snapshots/view",
+    "semantic_storage_current": "/portal/api/v1/semantic/storage/current",
     "sessions": "/portal/api/v1/sessions",
     "session_save": "/portal/api/v1/sessions/save",
     "session_load": "/portal/api/v1/sessions/load",
     "issue_draft": "/portal/api/v1/issues/draft",
-    "issue_export": "/portal/api/v1/issues/export"
+    "issue_export": "/portal/api/v1/issues/export",
+    "semantic_pv_current": "/portal/api/v1/semantic/pv/current"
   },
   "limits": {
     "max_events_per_second": 200,
@@ -512,20 +612,14 @@ Response fields:
 - `circuits`: optional circuit list (`index`, `circuit_type`, `has_mixer`, `state`, `config`, `managing_device`)
 - `radio_devices`: optional radio-device list (per-slot semantic RF data)
 - `fm5_semantic_mode`: optional FM5 semantic mode string
-- `fm5_semantic_degraded_reason`: **post-M9 target field, pending gateway
-  implementation**; explicit closed acquisition-health reason supplied by the
-  shared semantic provider and never inferred by Portal; a transient reason
-  does not rewrite the last coherent structural mode
-- `fm5_semantic_evidence_revision`: **post-M9 target field, pending gateway
-  implementation**; opaque revision binding structural mode, acquisition
+- `fm5_semantic_degraded_reason`: explicit closed acquisition-health reason supplied by
+  the eBUS driver and never inferred by Portal; it is `null` while there is no reason. A
+  transient reason does not rewrite the last coherent structural mode
+- `fm5_semantic_evidence_revision`: opaque revision binding structural mode, acquisition
   reason, and evidence to one result
 - `solar`: optional solar semantic object
 - `cylinders`: optional cylinder list
 - `captured_utc`: RFC3339 UTC timestamp
-
-The example below shows the target response after the post-M9 gateway
-implementation; the two target FM5 fields are not claims about current runtime
-availability.
 
 Before the first coherent structural classification, the semantic snapshot
 omits all three FM5 verdict fields until the first coherent structural
@@ -553,7 +647,7 @@ Example response:
       "id": "zone_1",
       "name": "Living",
       "state": {
-        "zone_room_temperature": 21.3,
+        "current_temp_c": 21.3,
         "hvac_action": "HEATING"
       },
       "config": {
@@ -565,11 +659,11 @@ Example response:
   ],
   "dhw": {
     "state": {
-      "current_temp_c": 47.2
+      "dhw_temperature": 47.2
     },
     "config": {
-      "operating_mode": "auto",
-      "target_temp_c": 49.0
+      "dhw_operating_mode": "auto",
+      "dhw_temperature_setpoint": 49.0
     }
   },
   "energy_totals": {
@@ -588,17 +682,17 @@ Example response:
   },
   "boiler_status": {
     "state": {
-      "flow_temperature_c": 54.2,
-      "water_pressure_bar": 1.5,
+      "flow_temperature": 54.2,
+      "water_pressure": 1.5,
       "flame_active": true
     },
     "config": {
       "dhw_operating_mode": "auto",
-      "flowset_hc_max_c": 75.0
+      "maximum_heating_flow_temperature_setpoint": 75.0
     },
     "diagnostics": {
       "heating_status_raw": 3,
-      "central_heating_hours": 1042.0
+      "central_heating_operating_time": 1042.0
     }
   },
   "system": {
@@ -607,17 +701,17 @@ Example response:
       "water_pressure": 1.5,
       "flow_temperature": 31.4,
       "outdoor_temperature": 5.0,
-      "outdoor_temperature_avg24h": 4.8,
-      "maintenance_due": false,
-      "hwc_cylinder_temperature_top": 58.0,
-      "hwc_cylinder_temperature_bottom": 42.5
+      "outdoor_temperature_daily_average": 4.8,
+      "maintenance_active": false,
+      "dhw_cylinder_top_temperature": 58.0,
+      "dhw_cylinder_bottom_temperature": 42.5
     },
     "config": {
       "adaptive_heating_curve_enabled": true,
       "heating_outdoor_bivalence_temperature_limit": -3.0,
-      "dhw_bivalence_point": -7.0,
-      "hc_emergency_temperature": 30.0,
-      "hwc_max_flow_temp_desired": 60.0,
+      "dhw_outdoor_bivalence_temperature_limit": -7.0,
+      "heating_flow_temperature_setpoint_maximum_at_heat_pump_fault": 30.0,
+      "dhw_flow_temperature_setpoint_maximum": 60.0,
       "room_humidity_limit_maximum": 70
     },
     "properties": {
@@ -631,18 +725,18 @@ Example response:
       "circuit_type": "HC",
       "has_mixer": false,
       "state": {
-        "flow_setpoint_c": 35.0,
-        "flow_temperature_c": 31.2,
+        "circuit_flow_temperature_setpoint": 35.0,
+        "circuit_flow_temperature": 31.2,
         "circuit_state": "active",
-        "pump_active": true,
+        "circuit_pump_unknown_8": true,
         "calc_flow_temp_c": 35.0
       },
       "config": {
-        "heating_curve": 0.8,
-        "flow_temp_max_c": 75.0,
-        "flow_temp_min_c": 20.0,
-        "room_temp_control": "modulating",
-        "cooling_enabled": false
+        "circuit_heating_curve_factor": 0.8,
+        "heating_circuit_flow_temperature_setpoint_maximum": 75.0,
+        "circuit_flow_temperature_setpoint_minimum": 20.0,
+        "circuit_room_temperature_influence_mode": "modulating",
+        "circuit_cooling_enabled": false
       },
       "managing_device": {
         "role": "FUNCTION_MODULE",
@@ -1180,93 +1274,58 @@ Response includes:
 - `evidence`
 - `filename_hint`
 
-### Gateway Explorer Endpoints (`/portal/api/v1/explorer/...`)
+### `GET /portal/api/v1/snapshots/view`
 
-Portal's gateway-native explorer is served under this API namespace. It is
-distinct from the standalone `helianthus-vrc-explorer` project. The current
-scan contract is:
+Returns one captured snapshot. Query parameter: `id` (required).
 
-- `POST /portal/api/v1/explorer/scans` starts one B524 or B509 scan from a JSON
-  request containing `kind`, `target`, and the applicable client-selected range
-  fields; success returns HTTP 202 with `{"status":"started"}`. The current
-  server does not impose a smaller scan-range maximum beyond each field's wire
-  type, so callers must keep ranges proportionate to the intended read workload.
-- `GET /portal/api/v1/explorer/scans/current` returns the current
-  `ExplorerScanState`; `DELETE` on the same route cancels an active scan.
-- `GET /portal/api/v1/explorer/scans/current/results?offset=0&limit=100`
-  returns the requested page. A positive `limit` is currently client-selected
-  and has no separate server-side cap. Each register result preserves `raw_hex`
-  and `raw_len` beside the convenience `default_float`; raw data remains the
-  authoritative exploration evidence.
-- `GET /portal/api/v1/explorer/scans/current/stream` returns
-  `text/event-stream`. The server always emits the complete current scan state
-  as the initial `data:` event. It closes immediately when that initial state is
-  `idle`, `done`, `cancelled`, or `error`; an active stream closes when a later
-  event reaches `done`, `cancelled`, or `error`.
-- `GET /portal/api/v1/explorer/read/b524`, `/read/b509`, and `/read/scanid`
-  provide focused read-only operations.
+### Register Explorer and standard services
 
-The implementation and executable HTTP contract tests are public in
-[`portal/explorer.go`](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/portal/explorer.go)
-and
-[`portal/explorer_test.go`](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/portal/explorer_test.go).
+The Portal has no route of its own for these pages. They call the methods of the eBUS
+driver through `/graphql` with `ebusreg_call`, and follow a scan on the stream
+`explorer_scan_progress` with `ebusreg_subscribe`. The
+[methods](mcp.md#methods-of-the-ebus-driver) are listed with their arguments. A scan
+result keeps `raw_hex` and `raw_len` beside `default_float`; the raw bytes are the
+evidence. The pages are in the navigation only while a driver describes them.
 
-## FMV3-M5-06 PV And Modbus Portal Boundary
+This Explorer is distinct from the standalone `helianthus-vrc-explorer` project.
 
-The two routes in this section are the pre-implementation target for the
-FMV3-M5-06 gateway companion. They are unavailable until that companion is
-merged and are disabled independently by default.
+## PV, storage and Modbus diagnostics
 
-Portal does not receive a second PV semantic model. The browser calls
-`GET /portal/api/v1/semantic/pv/current` with no query parameters or request
-body. A gateway-owned backend-for-frontend then sends the exact fixed
-`M2MCurrentSnapshot` POST to the dedicated `/graphql/m2m/v1` listener over
-TLS 1.3 with verified server identity. This is server-TLS-only transport:
-no client certificate is required and no client principal is derived. The
-asset reference and publication allow-list are deployment configuration, not
-browser input. The route forwards the closed GraphQL success or error envelope
-without falling back to
-the generic GraphQL route, a direct canonical provider, MCP, or Modbus.
+`GET /portal/api/v1/semantic/pv/current` and
+`GET /portal/api/v1/semantic/storage/current` serve the current PV and storage values.
+Both are disabled independently by default; a disabled route answers `404`.
 
-The browser never receives a private key, certificate bytes, CA bytes, M2M
-listener address, asset allowlist, or arbitrary GraphQL input. The semantic PV
-panel polls no faster than once every five seconds and renders canonical
-quality, availability, freshness, exact decimal values, dimensions,
-continuity, and projection losses without inferring missing values.
+Portal does not receive a second PV semantic model. The browser calls the route with no
+query parameters or request body. A gateway-owned backend-for-frontend then sends the exact
+fixed `SemanticPVCurrent` or `SemanticStorageCurrent` query to the dedicated
+`/graphql/m2m/v1` listener over TLS 1.3 with verified server identity. This is
+server-TLS-only transport: no client certificate is required and no client principal is
+derived. The asset reference and publication allow-list are deployment configuration, not
+browser input. The route forwards the closed GraphQL success or error envelope without
+falling back to the generic GraphQL route, MCP or Modbus. A listener that cannot be reached
+gives `502`.
 
-Raw diagnostics use the separate
-`POST /portal/api/v1/explorer/modbus/raw-read` route. Its JSON body is limited
-to 4 KiB and contains exactly:
+The browser never receives a private key, certificate bytes, CA bytes, M2M listener
+address, asset allowlist, or arbitrary GraphQL input. The semantic PV panel reads the route
+every five seconds and shows the answer as received, with its availability, freshness, exact
+decimal values and projection losses. It infers no missing value.
+
+The bootstrap advertises the capabilities `semantic_pv` and `semantic_storage`. A disabled
+capability hides its panel and does not stop `/graphql/m2m/v1`.
+
+The Portal has no route for raw Modbus registers. A register read is the method
+`read-registers` of the driver namespace `modbusreg`, called with `modbusreg_call` over
+GraphQL or `driver_method_call` over MCP. Its input contains exactly:
 
 ```json
 {"unit_id":1,"function":3,"offset":40069,"quantity":2}
 ```
 
-The route accepts no endpoint, tool name, profile, asset, credential, or write
-function. It invokes the same `modbus_v1_raw_read` core used by MCP, preserving
-the FC03/FC04, unit, range, deadline, reconnect, resource, redaction, envelope,
-and shared four-reads-per-second limits. Portal cannot create a second quota or
-call the Modbus adapter directly. Raw words and wire bytes remain only in this
-diagnostic response and never enter semantic GraphQL, semantic Portal state,
-snapshots, sessions, search, timeline, or browser persistence.
-
-Browser-to-Portal authentication remains the generic deployment boundary, for
-example Home Assistant ingress. FMV3-M5-06 adds no Modbus-specific login,
-bearer token, cookie, certificate, or browser secret. A deployment without a
-generic authenticated Portal boundary must keep the raw route disabled.
-
-Every admitted, rejected, exhausted, or failed raw request emits one bounded
-audit event with request ID, surface, fixed MCP tool ID, numeric unit/function/
-range, outcome, static error code, duration, and endpoint reference when one is
-available. Audit output excludes returned words, wire bytes, request bodies,
-network endpoints, credentials, certificate material, and private paths.
-
-The bootstrap advertises separate `semantic_pv` and `modbus_raw_diagnostic`
-capabilities. Disabling semantic PV hides its panel and returns `404` without
-stopping `/graphql/m2m/v1`. Disabling raw diagnostics hides its panel and
-returns `404` without removing `/mcp`. All four enablement combinations are
-valid, and neither route changes transport, device configuration, or write
-authority.
+`function` is 3 or 4 and `quantity` is 1 to 125. The driver admits four reads in one second
+for each instance, whichever surface calls it. The method accepts no endpoint and writes
+nothing; the answer names the endpoint only as a digest. The raw words and wire bytes never
+enter SemReg. The method is described in
+[managed-factory-v1.md](https://github.com/Project-Helianthus/helianthus-docs-modbus/blob/main/api/managed-factory-v1.md#read-registers).
 
 ## Portal Quick Probes
 
@@ -1311,9 +1370,8 @@ Production runtime does not require Node.js. Node is only required when regenera
 
 ## Security Defaults
 
-- Portal API accepts `GET` except for explicitly documented closed operator
-  routes. FMV3-M5-06 adds only the bounded raw-read POST above; it cannot write
-  device state.
+- Portal API accepts `GET` only. The one exception is `/portal/api/v1/config`, which
+  also accepts `PUT` and changes the Portal configuration, not a device.
 - CORS remains same-origin by default.
 - No mutating/invoke actions are exposed by portal routes.
 - Snapshot capture/retention mutate only internal portal memory, not bus/device state.

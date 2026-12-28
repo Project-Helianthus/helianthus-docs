@@ -2,14 +2,27 @@
 
 ## Current Status
 
-The GraphQL API is implemented and served by `cmd/gateway`. The gateway exposes:
+`cmd/gateway` serves GraphQL at two paths:
 
-- `/graphql` for queries + mutations
+- `/graphql` for queries and mutations
 - `/graphql/subscriptions` for subscriptions over WebSocket or SSE
 
+The schema has two parts. The fields of the gateway are always there. The fields of
+the drivers are built for each request from the namespaces that the running drivers
+declare; see [driver namespaces](#driver-namespaces). MCP serves the same members
+under the same keys; see [mcp.md](mcp.md).
+
 **Current gateway status: Proven.** The gateway implements `/graphql/m2m/v1`
-on a dedicated TLS 1.3 listener. Its current SemReg queries are
-`semanticPVCurrent`, `semanticStorageCurrent`, and `semanticEVSECurrent`.
+on a dedicated TLS 1.3 listener. Its current SemReg queries have the root fields
+`semantic_pv_current`, `semantic_storage_current`, and `semantic_evse_current`, with
+the operation names `SemanticPVCurrent`, `SemanticStorageCurrent` and
+`SemanticEVSECurrent`.
+The listener also accepts the four graph reads `SemanticResources`,
+`SemanticTraversal`, `SemanticLens` and `SemanticElementCatalog`, with the root fields
+of the [semantic graph read](semantic-graph-read.md). The first three return only what
+belongs to an asset of the publication allow-list. The listener takes only the fixed
+documents and variables of
+[the requests of the listener](../docs/platform/public-graphql-m2m-v1.md#requests-of-the-listener).
 The separate canonical-PV `m2mCurrentSnapshot` schema is an unimplemented target;
 the implemented route does not establish that target contract.
 
@@ -25,7 +38,7 @@ no client principal is derived, and retired client-certificate flags are ignored
 | Surface | Status |
 | --- | --- |
 | `/graphql/m2m/v1` | Implemented, default off |
-| `semanticPVCurrent`, `semanticStorageCurrent`, `semanticEVSECurrent` | Current SemReg queries |
+| `semantic_pv_current`, `semantic_storage_current`, `semantic_evse_current` | Current SemReg queries |
 | `m2mCurrentSnapshot` | Unimplemented target |
 | Complete gateway settings | Required for a listener |
 | Partial gateway settings | Rejected |
@@ -38,766 +51,326 @@ Sources: [handler](https://github.com/Project-Helianthus/helianthus-gateway/blob
 The separate target is described in
 [`docs/platform/public-graphql-m2m-v1.md`](../docs/platform/public-graphql-m2m-v1.md).
 
-The additive Vaillant-only regulator capability root is specified in
+The regulator capability of the eBUS driver is the view field
+`vaillant_regulator_capability`; its contract is
 [`vaillant-regulator-capability-v1.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/vaillant-regulator-capability-v1.md).
-It is a target contract for open gateway #947, not evidence that this root is
-already deployed or a gateway-wide/cross-protocol regulator aggregate. The interface shape is retained as a separate contract.
 
-## Observe-First Contract Ownership
-
-This page owns the GraphQL-specific observe-first parity contract that is
-currently merged on `main`.
-
-- The merged M3 bus-observability fields `bus_summary`, `bus_messages`, and
-  `bus_periodicity` use the published interface below
-  ([Project-Helianthus/helianthus-gateway#379](https://github.com/Project-Helianthus/helianthus-gateway/pull/379)).
-- The merged M5 watch-summary root field `watch_summary` is frozen below against
-  the published interface
-  ([Project-Helianthus/helianthus-gateway#393](https://github.com/Project-Helianthus/helianthus-gateway/pull/393)).
-- `ISSUE-GW-05` / [Project-Helianthus/helianthus-gateway#378](https://github.com/Project-Helianthus/helianthus-gateway/issues/378)
-  is the runtime-owning lane for the M3 bus-observability GraphQL parity
-  surface (`bus_summary`, `bus_messages`, `bus_periodicity`).
-- `ISSUE-GW-11` is the runtime-owning lane for the M5 watch-summary GraphQL
-  parity surface (`watch_summary`).
-- [`watch-summary.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/watch-summary.md) owns the shared watch-summary
-  contract.
-- `ISSUE-DOC-07` freezes the current bus-observability GraphQL contract, and
-  `ISSUE-DOC-09` freezes watch-summary GraphQL behavior.
-
-## Dynamic Schema Builder (Implemented)
-
-The builder assembles a GraphQL-oriented schema model directly from the registry:
-
-- **Registry-driven types**: devices, planes, and methods are enumerated from the registry; each method includes frame primary/secondary bytes and a **response schema** (fields + data types) selected via the schema selector for the device’s address/hardware version.
-- **Projections in snapshots**: projection graphs are included in each schema snapshot (`device.projections`) alongside planes and methods.
-- **Projection validation**: projections are validated during schema build; invalid projection graphs fail the build and surface a schema error.
-- **Rebuild on registry change**: `Start(ctx)` performs an initial build and listens on a `changes` channel; each signal triggers a rebuild. If no channel is provided, callers can trigger rebuilds via `Rebuild()`.
-- **Graceful channel close**: if the `changes` channel is closed, the builder stops listening instead of spinning rebuilds.
-- **Revisioned snapshots**: each successful rebuild increments a revision counter; `Schema()` returns a deep-copied snapshot to keep callers insulated from concurrent rebuilds.
-
-Vocabulary: `plane`, `planes` and `projections` on this page name registry planes, the per-device views of the eBUS registry, and registry projections, the plane-scoped graphs of one device. Neither is a plane, a lens or a target projection of the [common semantic contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/graph.md); no type, field or route name changes.
-
-## Observe-First Query Roots (Implemented)
-
-This excerpt freezes the `ISSUE-DOC-07` + `ISSUE-DOC-09` observe-first subset
-of the current merged `query` surface. It is not a complete `query`
-definition.
-
-```graphql
-type query {
-  bus_summary: bus_summary
-  bus_messages(limit: Int): bus_messages_list
-  bus_periodicity(limit: Int): bus_periodicity_list
-  watch_summary: watch_summary!
-}
-```
-
-### Observe-First Bus Queries (`DOC-07`)
-
-This `DOC-07` section freezes only the narrow M3 GraphQL slice shipped by the
-merged gateway runtime:
-
-- `bus_summary`
-- `bus_messages(limit: Int)`
-- `bus_periodicity(limit: Int)`
-
-Behavioral invariants:
-
-- The two list roots keep bounded-list parity with MCP. `count` and `capacity`
-  describe the whole retained store, not just the returned slice.
-- When `limit` is present it must be a positive integer; the gateway returns the
-  newest retained `limit` items in retained order. Omitting `limit` returns all
-  currently retained items and nothing more.
-- Current passive capability, warmup, degraded, and timing-quality state stay
-  explicit through the top-level `status` object on all three roots. Retained
-  message/periodicity history does not imply current passive health.
-- When no real bus-observability provider is wired, the current runtime still
-  returns zero-value wrapper objects for all three roots; `status` is `null`,
-  `count`/`capacity` stay `0`, `items` is `[]`, and `bus_summary.counters`
-  remains `"0"` / `"0"`.
-- Within one GraphQL operation, all three roots resolve from one shared
-  bus-observability snapshot, so `bus_summary`, `bus_messages`, and
-  `bus_periodicity` stay internally consistent for that request.
-- GraphQL preserves the same timing-quality semantics as the real
-  bus-observability store and MCP adapter. The merged runtime proves
-  `estimated` and `unavailable`; these fields must not imply exact wire-time
-  precision.
-
-Current value/encoding rules:
-
-- `status.capability.passive_state` and `status.warmup.state` use the bounded
-  state set `unavailable | warming_up | available`.
-- Current passive-unavailability reasons match the MCP freeze:
-  `startup_timeout`, `reconnect_timeout`, `socket_loss`, `flap_dampened`,
-  `unsupported_or_misconfigured`, and `capability_withdrawn`.
-- `status.degraded.reasons` may include those passive-unavailability reasons and
-  `dedup_degraded`.
-- `series_budget_overflow_total` and `periodicity_budget_overflow_total` are decimal
-  strings, not GraphQL integers.
-- `observed_at` and `last_seen` are UTC RFC3339 strings; the runtime uses
-  RFC3339Nano formatting, so fractional seconds appear only when present.
-- `last_interval`, `mean_interval`, `min_interval`, and `max_interval` are duration
-  strings (for example `5s`) and remain omitted until the runtime has a value.
-
-### Watch Summary Query (`DOC-09`)
-
-This `DOC-09` section freezes the merged M5 GraphQL watch-summary root:
-
-- `watch_summary`
-
-Behavioral invariants:
-
-- `watch_summary` is always present as a non-null GraphQL root field.
-- If the runtime watch provider is unwired, `watch_summary` resolves to zero
-  values and empty lists (not `null`).
-- Within one GraphQL operation, multiple `watch_summary` selections resolve from
-  one shared snapshot; duplicated aliases do not observe intra-operation skew.
-- Portal-specific query cadence/bootstrap behavior is out of scope in this
-  file and remains owned by `DOC-10`.
-
-Current value/encoding rules:
-
-- GraphQL names are snake_case (`activation_counts`, `freshness_classes`,
-  `direct_apply_eligibility_classes`, `shadowing_enabled`).
-- Source-selection admission status follows the naming contract in
-  the gateway schema: consumers query `bus_summary.status.bus_admission` and
-  `bus_admission.source_selection`. The removed `busAdmission` compatibility alias
-  is intentionally absent.
-- `freshness_classes`, `direct_apply_eligibility_classes`, `inventory.state_classes`,
-  `inventory.pin_classes`, `activation_counts.source_classes`, and
-  `degraded.reasons` are non-null lists.
-- Class labels and semantics are frozen in [`watch-summary.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/watch-summary.md).
-
-### Watch Summary Types (`DOC-09`)
-
-```graphql
-type watch_summary {
-  inventory: watch_summary_inventory!
-  activation_counts: watch_summary_activation_counts!
-  freshness_classes: [watch_summary_class_count!]!
-  direct_apply_eligibility_classes: [watch_summary_class_count!]!
-  degraded: watch_summary_degraded!
-}
-
-type watch_summary_class_count {
-  class: String!
-  count: Int!
-}
-
-type watch_summary_inventory {
-  total_entries: Int!
-  pinned_entries: Int!
-  evictable_entries: Int!
-  static_pinned_footprint: Int!
-  write_confirm_pinned_active: Int!
-  state_classes: [watch_summary_class_count!]!
-  pin_classes: [watch_summary_class_count!]!
-}
-
-type watch_summary_activation_counts {
-  catalog_descriptors: Int!
-  active_keys: Int!
-  source_classes: [watch_summary_class_count!]!
-}
-
-type watch_summary_degraded {
-  active: Boolean!
-  shadowing_enabled: Boolean!
-  pinned_budget_degraded: Boolean!
-  compactor_degraded: Boolean!
-  reasons: [String!]!
-}
-```
-
-### Observe-First Bus Types (`DOC-07`)
-
-```graphql
-type bus_summary {
-  status: bus_observability_status
-  messages: bus_bounded_list_summary!
-  periodicity: bus_bounded_list_summary!
-  counters: bus_observability_counters!
-}
-
-type bus_observability_status {
-  transport_class: String!
-  capability: bus_observability_capability!
-  bus_admission: bus_admission
-  warmup: bus_observability_warmup!
-  startup: bus_observability_startup
-  timing_quality: bus_observability_timing_quality!
-  degraded: bus_observability_degraded!
-}
-
-type bus_observability_startup {
-  phase: String!
-  last_updated_at: String
-  cache_epoch: String!
-  live_epoch: String!
-  reason: String
-}
-
-type bus_admission {
-  source_selection: bus_admission_source_selection
-}
-
-type bus_admission_source_selection {
-  state: String!
-  outcome: String!
-  selected_source: Int
-  companion_target: Int
-  reason: String
-  active_probe: bus_admission_active_probe
-  retryable: Boolean!
-  automatic_retry_scheduled: Boolean!
-  next_action: String
-  last_successful_source: Int
-  rejected_candidates: [bus_admission_rejected_candidate!]!
-}
-
-type bus_admission_active_probe {
-  target: Int
-  status: String!
-}
-
-type bus_admission_rejected_candidate {
-  source: Int!
-  companion_target: Int
-  reason: String!
-  retryable: Boolean!
-}
-
-type bus_observability_capability {
-  active_supported: Boolean!
-  passive_supported: Boolean!
-  broadcast_supported: Boolean!
-  passive_available: Boolean!
-  passive_state: String!
-  passive_reason: String
-  endpoint_state: String!
-  tap_connected: Boolean!
-}
-
-type bus_observability_warmup {
-  state: String!
-  blocker: String
-  elapsed_seconds: Float
-  completed_transactions: Int!
-  required_transactions: Int!
-  completion_mode: String
-}
-
-type bus_observability_timing_quality {
-  active: String!
-  passive: String!
-  busy: String!
-  periodicity: String!
-}
-
-type bus_observability_degraded {
-  active: Boolean!
-  reasons: [String!]!
-}
-
-type bus_bounded_list_summary {
-  count: Int!
-  capacity: Int!
-}
-
-type bus_observability_counters {
-  series_budget_overflow_total: String!
-  periodicity_budget_overflow_total: String!
-}
-
-type bus_messages_list {
-  status: bus_observability_status
-  count: Int!
-  capacity: Int!
-  items: [bus_message!]!
-}
-
-type bus_message {
-  scope: String!
-  family: String!
-  frame_type: String!
-  outcome: String!
-  observed_at: String
-  source_address: Int!
-  target_address: Int!
-  request_len: Int!
-  response_len: Int!
-}
-
-type bus_periodicity_list {
-  status: bus_observability_status
-  count: Int!
-  capacity: Int!
-  items: [bus_periodicity_entry!]!
-}
-
-type bus_periodicity_entry {
-  source_bucket: String!
-  target_bucket: String!
-  primary: Int!
-  secondary: Int!
-  family: String!
-  state: String!
-  last_seen: String
-  sample_count: Int!
-  last_interval: String
-  mean_interval: String
-  min_interval: String
-  max_interval: String
-}
-```
-
-### Types (Current)
-
-```graphql
-type device {
-  address: Int!
-  addresses: [Int!]!
-  discovery_source: String
-  verification_state: String
-  manufacturer: String!
-  device_id: String!
-  serial_number: String
-  mac_address: String
-  software_version: String!
-  hardware_version: String!
-  display_name: String
-  product_family: String
-  product_model: String
-  part_number: String
-  role: String
-  planes: [plane!]!
-  projections: [projection!]!
-}
-
-type plane {
-  name: String!
-  methods: [method!]!
-}
-
-type method {
-  name: String!
-  read_only: Boolean!
-  primary: Int!
-  secondary: Int!
-  response: response_schema!
-}
-
-type response_schema {
-  fields: [field!]!
-}
-
-type field {
-  name: String!
-  type: String!
-  size: Int!
-}
-
-type service_status {
-  status: String!
-  firmware_version: String
-  updates_available: Boolean!
-  initiator_address: String
-}
-
-type projection {
-  plane: String!
-  nodes: [projection_node!]!
-  edges: [projection_edge!]!
-}
-
-type projection_node {
-  id: String!
-  path: String!
-  canonical_path: String!
-}
-
-type projection_edge {
-  id: String!
-  from: String!
-  to: String!
-}
-
-type zone {
-  id: String!
-  name: String!
-  instance: Int!
-  state: zone_state
-  config: zone_config
-}
-type zone_state {
-  zone_room_temperature: Float
-  zone_room_humidity: Float
-}
-type zone_config {
-  operating_mode: String
-  target_temp_c: Float
-  heating_mode: String
-  quick_veto: Boolean
-  quick_veto_setpoint: Float
-  quick_veto_expiry: String
-}
-
-type dhw {
-  operating_mode: String
-  current_temp_c: Float
-  target_temp_c: Float
-  state: String
-  config: String
-}
-
-type energy_totals {
-  gas: energy_category
-  electric: energy_category
-  solar: energy_category
-}
-type energy_category {
-  dhw: energy_bucket
-  climate: energy_bucket
-}
-type energy_bucket {
-  today: Float
-  yearly: [Float!]!
-  monthly: [Float!]!
-}
-
-type boiler_status {
-  state: boiler_state
-  config: boiler_config
-  diagnostics: boiler_diagnostics
-}
-type boiler_state {
-  flow_temperature_c: Float
-  return_temperature_c: Float
-  central_heating_pump_active: Boolean
-  water_pressure_bar: Float
-  external_pump_active: Boolean
-  circulation_pump_active: Boolean
-  gas_valve_active: Boolean
-  flame_active: Boolean
-  diverter_valve_position_pct: Float
-  fan_speed_rpm: Int
-  target_fan_speed_rpm: Int
-  ionisation_voltage_ua: Float
-  dhw_water_flow_lpm: Float
-  dhw_demand_active: Boolean
-  heating_switch_active: Boolean
-  storage_load_pump_pct: Float
-  modulation_pct: Float
-  primary_circuit_flow_lpm: Float
-  flow_temp_desired_c: Float
-  dhw_temp_desired_c: Float
-  state_number: Int
-  dhw_temperature_c: Float
-  dhw_target_temperature_c: Float
-}
-type boiler_config {
-  dhw_operating_mode: String
-  flowset_hc_max_c: Float
-  flowset_hwc_max_c: Float
-  partload_hc_kw: Float
-  partload_hwc_kw: Float
-}
-type boiler_diagnostics {
-  heating_status_raw: Int
-  dhw_status_raw: Int
-  central_heating_hours: Float
-  dhw_hours: Float
-  central_heating_starts: Int
-  dhw_starts: Int
-  pump_hours: Float
-  fan_hours: Float
-  deactivations_ifc: Int
-  deactivations_templimiter: Int
-}
-```
-
-Boiler field provenance is documented in [`protocols/vaillant/ebus-vaillant-b509-boiler-register-map.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b509-boiler-register-map.md). The current contract is hybrid: direct BAI00 B509 is authoritative for most boiler fields, while a small set of controller-mirrored B524 values still feed `dhw_temperature_c`, `dhw_target_temperature_c`, `dhw_operating_mode`, and `heating_status_raw`.
-
-```graphql
-type system_status {
-  state: system_state
-  config: system_config
-  properties: system_properties
-}
-type system_state {
-  system_off: Boolean
-  water_pressure: Float
-  flow_temperature: Float
-  outdoor_temperature: Float
-  outdoor_temperature_avg24h: Float
-  maintenance_due: Boolean
-  hwc_cylinder_temperature_top: Float
-  hwc_cylinder_temperature_bottom: Float
-}
-type system_config {
-  adaptive_heating_curve_enabled: Boolean
-  alternative_point: Float
-  heating_outdoor_bivalence_temperature_limit: Float
-  dhw_bivalence_point: Float
-  dhw_bivalence_point_bound: system_config_bound
-  hc_emergency_temperature: Float
-  hwc_max_flow_temp_desired: Float
-  room_humidity_limit_maximum: Int
-}
-# active write bound of the dhw_outdoor_bivalence_temperature_limit setter key (see "System Config Write Bounds").
-type system_config_bound {
-  min_c: Float!
-  max_c: Float!
-  narrowed_only: Boolean!
-  source: String!   # "controller_profile" | "unmatched_policy"
-  reason: String    # set only for "unmatched_policy"
-  profile: String   # set only for "controller_profile"
-}
-type system_properties {
-  hydraulic_scheme_code: Int
-  functional_module_configuration_code: Int
-}
-
-type circuit_status {
-  index: Int!
-  circuit_type: String!
-  has_mixer: Boolean!
-  state: circuit_state!
-  config: circuit_config!
-  managing_device: circuit_managing_device!
-}
-type circuit_managing_device {
-  role: managing_device_role!
-  device_id: String
-  address: Int
-}
-enum managing_device_role {
-  REGULATOR
-  FUNCTION_MODULE
-  UNKNOWN
-}
-type circuit_state {
-  pump_active: Boolean
-  mixer_position_pct: Float
-  flow_temperature_c: Float
-  flow_setpoint_c: Float
-  calc_flow_temp_c: Float
-  circuit_state: String
-  humidity: Float
-  dew_point: Float
-  pump_hours: Float
-  pump_starts: Int
-}
-type circuit_config {
-  heating_curve: Float
-  flow_temp_max_c: Float
-  flow_temp_min_c: Float
-  summer_limit_c: Float
-  frost_prot_c: Float
-  cooling_enabled: Boolean
-  room_temp_control: String
-}
-```
-
-### Current Device Face Discovery Provenance
-
-**Conclusion: Proven.**
-
-The current gateway schema exposes the nullable snake_case fields
-`device.discovery_source` and `device.verification_state`. They are independent
-label dimensions. Valid non-null values are the Cartesian product of the
-separately allowed source and state sets; no source label determines or
-restricts the state label.
-
-This current contract is implemented at reviewed gateway HEAD
-`77b898633672e123a05d39a3cf46398cce2d72ab`. The reviewed and merge tree is
-identical at `bb8f59fed4be68104d8ab206f55f7f32ea33e031`; the accepted squash
-merge on gateway `main` is `f5cd9c51c60bdf422e8fc1b5690fbde52a393be3`; and the
-accepted registry dependency is `e24532a50caa00c113751b98b88239e045d731e8`.
-
-Allowed `discovery_source` labels:
-
-| label |
-|---|
-| `static_seed` |
-| `passive_observed` |
-| `active_confirmed` |
-
-Allowed `verification_state` labels:
-
-| label |
-|---|
-| `candidate` |
-| `corroborated_pending` |
-| `identity_confirmed` |
-
-When a registry device has no address-slot record for the selected face, both
-fields resolve to GraphQL `null`. `null` is the absence representation, not a
-fourth source or verification label. A slotless entry remains visible through
-`devices` and `device(address:)`; the absence of provenance does not invalidate
-its canonical identity or address fields. This matches MCP, which omits both
-snake-case provenance members for the same slotless condition.
-
-Typical initial combinations are examples, not an exhaustive pairing rule:
-
-| `discovery_source` | `verification_state` |
-|---|---|
-| `static_seed` | `candidate` |
-| `passive_observed` | `corroborated_pending` |
-| `active_confirmed` | `identity_confirmed` |
-
-The accepted registry rule requires `discovery_source` to preserve the original
-native discovery source. Verification advancement MUST NOT rewrite
-`static_seed` or `passive_observed` to `active_confirmed`. Retained
-`static_seed` / `identity_confirmed` and `passive_observed` / `identity_confirmed`
-forms are valid. Invalid labels remain rejected.
-
-`devices` selects the face at each device's canonical primary `address`.
-`device(address:)`
-accepts a canonical address or an alias address and projects that queried
-canonical or alias face's discovery provenance. In either selection, the
-returned device identity remains canonical and `address` remains the canonical
-primary address. `device(address:)` returns `null` for an unknown address.
-
-```graphql
-type query {
-  devices: [device!]!
-  device(address: Int!): device
-}
-```
-
-Topology alias grouping, qualified cross-address identity, native observation,
-and per-face discovery provenance are distinct records. Topology grouping does
-not prove identity; only the documented qualified identity rule may establish a
-cross-address identity. A discovery source or verification state does not prove
-a supported device, current qualification, stable cross-address identity, or
-live behavior.
-
-`vr71CircuitStartIndex` is intentionally absent from the canonical GraphQL contract. Circuit ownership is modeled explicitly on each `circuits[]` item via `managing_device`, not through a global FM5 threshold.
-
-### FM5 Interpretation Verdict
-
-**Status:** Pending gateway implementation.
-
-After the additive MCP `ebus_v1_semantic_fm5_interpretation_get` contract is
-implemented, GraphQL exposes the same provider-owned result without
-recalculation:
-
-```graphql
-type query {
-  fm5_interpretation: fm5_interpretation
-}
-
-type fm5_interpretation {
-  mode: fm5_semantic_mode!
-  degraded_reason: fm5_semantic_degraded_reason
-  evidence_revision: String!
-}
-
-enum fm5_semantic_mode {
-  INTERPRETED
-  GPIO_ONLY
-  ABSENT
-}
-
-enum fm5_semantic_degraded_reason {
-  CONTROLLER_UNREACHABLE
-  CONFIGURATION_UNAVAILABLE
-  CONFIGURATION_NOT_INTERPRETABLE
-  SOLAR_ACQUISITION_FAILED
-  CYLINDER_ACQUISITION_FAILED
-  EVIDENCE_STALE
-  INCOHERENT_ACQUISITION
-}
-```
-
-`fm5_interpretation` is nullable until the first coherent structural
-classification. A null value is the only bootstrap/unavailable
-representation and must not synthesize `GPIO_ONLY` or `ABSENT`. Once a verdict
-exists, only `mode` and `evidence_revision` are non-null. `degraded_reason`
-remains nullable and is null for healthy `INTERPRETED` and fresh coherent
-`ABSENT`. A degraded verdict carries one closed reason; `GPIO_ONLY` requires
-fresh coherent structural evidence and carries only
-`CONFIGURATION_NOT_INTERPRETABLE`.
-
-`mode` is the last coherent structural classification and does not change on a
-transient acquisition failure. A healthy current `INTERPRETED` result and a
-fresh coherent `ABSENT` result have null `degraded_reason`; a transient reason
-may accompany the unchanged retained mode and marks retained values non-current.
-`evidence_revision` binds all fields to one acquisition result. Existing
-`fm5_semantic_mode` remains stable for current consumers but does not authorize a
-client to infer degradation. The canonical shared behavior and reason
-precedence are defined in
-[`eebus-operator-admin.md`](https://github.com/Project-Helianthus/helianthus-docs-eebus/blob/main/api/eebus-operator-admin.md).
-
-The architectural rationale and the full B524 evidence trail for structure/ownership decisions are documented in:
-
-- [`../architecture/semantic-structure-discovery.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/semantic-structure-discovery.md)
-- [`../architecture/b524-structural-decisions.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/b524-structural-decisions.md)
-
-### `energy_totals` Root Query
-
-`energy_totals` is available directly on `query` and returns the same canonical energy aggregate exposed to MCP.
-
-`energy_totals` is null until the energy merge store has accepted its first
-point, instead of a projection of `0` values with provenance `none`. Energy is
-not persisted, so after every gateway restart it is null until the first
-accepted energy point. The MCP energy totals tool
-(`ebus_v1_semantic_energy_totals_get`) and the energy plane of the MCP semantic
-snapshot are null under the same rule. See
-[Null before the first accepted point](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/energy-merge.md#null-before-the-first-accepted-point).
-
-Example:
+## Fields of the gateway
+
+| Query field | Arguments | Answer |
+| --- | --- | --- |
+| `daemon_status`, `adapter_status` | none | `status`, `firmware_version`, `updates_available`, `initiator_address` of the gateway process and of its adapter link |
+| `gateway_identity` | none | `instance_guid`; null when the gateway has none |
+| `watch_summary` | none | The [register watch](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/api/watch-summary.md); never null |
+| `semantic_resources`, `semantic_traversal`, `semantic_lens`, `semantic_element_catalog` | see the page | The [semantic graph reads](semantic-graph-read.md) |
+| `semantic_snapshot` | `asset_ids` | The [detail of selected assets](semantic-snapshot-read.md) |
+
+| Mutation field | Arguments | Answer |
+| --- | --- | --- |
+| `semantic_operation` | `input` | The result of one [semantic operation](semantic-operation-route.md) |
+
+The four graph reads return one string of canonical JSON, the same record that the
+MCP tools `semantic_v1_resources_list`, `semantic_v1_traverse`,
+`semantic_v1_lens_get` and `semantic_v1_catalog_get` return. `semantic_snapshot`
+returns typed objects and matches `semantic_v1_snapshot_get`. Values in these reads
+are in SI units and come from every driver.
+
+`daemon_status.initiator_address` is the configured eBUS initiator, as `0xNN`. It is
+`auto` when the adapter link negotiates the initiator.
+
+## Driver namespaces
+
+Each driver serves its own values, methods, views and event streams in a namespace.
+The gateway names no driver here: the field names come from the namespace.
+`<namespace>` is `ebusreg`, `modbusreg`, `canbusreg`, `eebusreg` or, in a build that
+has it, `matter`.
+
+| Field | Root | Serves |
+| --- | --- | --- |
+| `tree_list(node, page_size, page_token)` | query | The entries of one node. Without `node` those of the installation root; without `page_size` all of them |
+| `<namespace>_describe(key, facet)` | query | The descriptor of a value, method or stream. `facet` is `attributes`, `methods` or `streams` |
+| `<namespace>_read(key)` | query | A value with its descriptor |
+| `<namespace>_view_<root>(instance)` | query | A typed view that the driver declares |
+| `<namespace>_call(key, input)` | mutation | A native method |
+| `tree_call(method, request)` | mutation | A semantic operation |
+| `<namespace>_subscribe(key, input)` | subscription | The events of a stream |
+
+`key` is a `member_key_input` with `namespace`, `instance`, `node` and `local`, as in
+`tree_list` and in the MCP tools. `input`, results and events are base64 of the bytes
+that the driver defines; the eBUS methods use JSON. `tree_call` is accepted over HTTP
+only from one JSON POST body.
+
+`tree_list` returns a `tree_page` with `cut`, `node`, `entries` and `next`. An entry has
+one of `node`, `attribute`, `method` or `stream`. To go one level down, pass the `ref`
+of a node as `node`. Each request reads its own cut, so a page token of an earlier
+request is refused once the cut has changed; without `page_size` one request reads the
+whole node.
+
+A namespace that cannot be served does not hide the others. A query that needs it gets
+the error `driver namespaces are not served:` with the cause.
+
+### A value
+
+`<namespace>_read` returns a `tree_attribute`. Its `value` is a `tree_value`:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `current`, `stale` or `absent` for a value that belongs to the cut; `live_only`, `changed` or `unavailable` otherwise |
+| `encoded` | The value, base64 of the encoding that `descriptor.schema` names |
+| `raw` | The native bytes, base64, when the driver holds them |
+| `unit` | The native unit, when it is declared |
+| `verification` | How far the value is confirmed, as the driver states it |
+| `received_at`, `age`, `freshness` | When it was received, its age in nanoseconds and its freshness |
+| `pinned`, `revision` | Whether the value belongs to the cut, and its revision |
+| `derived`, `name` | Whether the driver computed it, and the native name of a value without a defined meaning |
+| `instance` | The state of the instance when the value is not available |
+
+A read returns what the driver holds and sends nothing on a bus. Native values keep
+their native unit. The SI value of the same quantity is in SemReg.
+
+### The eBUS view
+
+The eBUS driver declares one view, `ebusreg_view_ebusreg_query`. The gateway
+configures the instance `primary`:
 
 ```graphql
 query {
-  energy_totals {
-    gas {
-      dhw { today yearly monthly }
-      climate { today yearly monthly }
-    }
-    electric {
-      dhw { today yearly monthly }
-      climate { today yearly monthly }
-    }
-    solar {
-      dhw { today yearly monthly }
-      climate { today yearly monthly }
-    }
+  ebusreg_view_ebusreg_query(instance: "primary") {
+    zones { name state { zone_room_temperature } config { operating_mode target_temp_c } }
+    boiler_status { state { flow_temperature water_pressure } }
   }
 }
 ```
 
-Address semantics:
+The type of the view is `ebusreg_query`. Its fields are `zones`, `dhw`, `circuits`, `radio_devices`, `fm5_semantic_mode`, `fm5_interpretation`, `solar`, `cylinders`, `energy_totals`, `boiler_status`, `system`, `schedules`, `adapter_hardware_info`, `vaillant_regulator_capability`, `legacy_controller`, `bus_identification_evidence`, `bus_messages`, `bus_periodicity`, `bus_summary`, `devices`, `device`, `bus_protocol_specimens`, `watch_summary`.
 
-- `address` is the canonical primary eBUS address for the physical device node.
-- `addresses` contains canonical + alias faces observed for that same device.
-- `device(address:)`, `planes(address:)`, and `methods(address:, plane:)` accept either the canonical address or any alias address from `addresses`.
-- Explicit topology alias evidence (source/target or canonical-companion) MAY group
-  faces, but it does not create or prove a cross-address stable identity.
-  A cross-address identity merge is permitted only when the exact normalized
-  `(manufacturer, device_id, serial_number)` triple matches. A shared manufacturer
-  + serial number or manufacturer + MAC address MUST NOT merge independent faces,
-  and a differing `device_id` cannot satisfy that exact triple. `device_id` remains
-  exported as model/provider metadata for the canonical entry. Before that exact
-  comparison, fixed-width native `device_id` decoding removes only terminal NUL
-  (`0x00`) and ASCII-space (`0x20`) padding; the registry separately trims outer
-  Unicode whitespace and folds case for all three members while preserving
-  internal punctuation. `VR_71` and `VR71` therefore remain distinct; a GraphQL
-  selector, display label, or product code does not create identity equivalence.
-  The canonical machine-readable companion is the public
-  schema-v2 [qualified-identity policy](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/regulator-qualified-identity-policy.json);
-  this API page retains its explanatory consumer contract.
+- `bus_messages` and `bus_periodicity` take an optional `limit` and then return the
+  newest records in retained order.
+- `device(address:)` accepts a canonical or an alias address and returns one
+  `ebusreg_device` or `null` for an unknown address. MCP `query.device` is an
+  object with one record per address.
+- Counters that can grow without bound and the epochs are decimal strings.
+- Consumers read the source selection as `bus_summary.status.bus_admission`.
 
-### Service Status Notes
+### Records of the eBUS view
 
-- `daemon_status.initiator_address` reports the configured eBUS initiator source used by gateway reads/scans.
-- Value format is `0xNN` when resolved from runtime configuration.
-- In auto-leased proxy mode where the initiator is negotiated downstream, the field may return `auto`.
+The GraphQL type of a record has the prefix `ebusreg_`, for example `ebusreg_zone`.
+MCP exposes these record fields through `query.<field>` values. The response shape
+of `query.device` is described above. Units appear in brackets where applicable.
+The list is that of
+[`descriptors.go`](https://github.com/Project-Helianthus/helianthus-ebusreg/blob/main/driver/vaillant/output/descriptors.go).
+
+#### System and controller
+
+| Record | Fields |
+| --- | --- |
+| `system_status` | `config`, `gateway_brand`, `gateway_vendor`, `properties`, `resource_id`, `state` |
+| `system_state` | `dhw_cylinder_bottom_temperature` (celsius), `dhw_cylinder_top_temperature` (celsius), `flow_temperature` (celsius), `maintenance_active`, `outdoor_temperature` (celsius), `outdoor_temperature_daily_average` (celsius), `system_off`, `water_pressure` (bar) |
+| `system_config` | `adaptive_heating_curve_enabled`, `dhw_flow_temperature_setpoint_maximum` (celsius), `dhw_outdoor_bivalence_temperature_limit` (celsius), `dhw_outdoor_bivalence_temperature_limit_bound`, `heating_flow_temperature_setpoint_maximum_at_heat_pump_fault` (celsius), `heating_outdoor_alternative_temperature_limit` (celsius), `heating_outdoor_bivalence_temperature_limit` (celsius), `installer_access_code`, `installer_name`, `installer_phone_number`, `maintenance_date` (date), `room_humidity_limit_maximum` (percent) |
+| `system_config_bound` | `max_c` (celsius), `min_c` (celsius), `narrowed_only`, `profile`, `reason`, `source` |
+| `system_properties` | `functional_module_configuration_code`, `hydraulic_scheme_code` |
+
+#### Zones and circuits
+
+| Record | Fields |
+| --- | --- |
+| `zone` | `config`, `id`, `name`, `resource_id`, `state` |
+| `zone_state` | `heating_demand_pct` (percent), `hvac_action`, `zone_room_humidity` (percent), `zone_room_temperature` (celsius), `zone_special_function_mode`, `zone_valve_position` (percent) |
+| `zone_config` | `allowed_modes`, `associated_circuit`, `circuit_type`, `operating_mode`, `operation_mode_changeable`, `preset`, `quick_veto`, `quick_veto_expiry` (local date-time), `room_temperature_zone_mapping`, `source_label`, `target_temp_c` (celsius), `zone_holiday_end_clock_time` (local clock time), `zone_holiday_end_date` (date), `zone_holiday_start_clock_time` (local clock time), `zone_holiday_start_date` (date), `zone_quick_veto_time` (hours), `zone_room_temperature_setpoint_at_holiday` (celsius), `zone_room_temperature_setpoint_at_quick_veto` (celsius) |
+| `circuit_status` | `circuit_type`, `config`, `has_mixer`, `index`, `managing_device`, `resource_id`, `state` |
+| `circuit_state` | `calc_flow_temp_c` (celsius), `circuit_dew_point_temperature` (celsius), `circuit_flow_temperature` (celsius), `circuit_flow_temperature_setpoint` (celsius), `circuit_mixer_position` (percent), `circuit_pump_operating_time_total` (hours), `circuit_pump_start_count_total`, `circuit_pump_unknown_8`, `circuit_room_humidity` (percent), `circuit_state` |
+| `circuit_config` | `circuit_cooling_enabled`, `circuit_flow_temperature_setpoint_minimum` (celsius), `circuit_heating_curve_factor` (ratio), `circuit_room_temperature_influence_mode`, `circuit_special_function_mode`, `heating_circuit_flow_temperature_setpoint_maximum` (celsius), `heating_circuit_outdoor_temperature_limit_maximum` (celsius) |
+| `circuit_managing_device` | `address`, `device_id`, `role` |
+
+#### Hot water, solar and cylinders
+
+| Record | Fields |
+| --- | --- |
+| `dhw_status` | `config`, `resource_id`, `state` |
+| `dhw_state` | `dhw_special_function_mode`, `dhw_temperature` (celsius), `heating_demand_pct` (percent), `overrun_active` |
+| `dhw_config` | `dhw_holiday_end_date` (date), `dhw_holiday_start_date` (date), `dhw_operating_mode`, `dhw_temperature_setpoint` (celsius), `operation_mode_changeable`, `preset` |
+| `solar_status` | `collector_temperature_c` (celsius), `current_yield` (raw), `function_mode`, `pump_active`, `pump_hours` (hours), `return_temperature_c` (celsius), `solar_enabled` |
+| `cylinder_status` | `charge_hysteresis_c` (celsius), `charge_offset_c` (celsius), `index`, `max_setpoint_c` (celsius), `resource_id`, `temperature_c` (celsius) |
+
+#### Boiler
+
+| Record | Fields |
+| --- | --- |
+| `boiler_status` | `config`, `diagnostics`, `resource_id`, `state` |
+| `boiler_state` | `boiler_state_code`, `central_heating_pump_active`, `circulation_pump_active`, `dhw_demand_active`, `dhw_target_temperature_c` (celsius), `dhw_temperature_c` (celsius), `dhw_temperature_setpoint` (celsius), `dhw_water_flow_rate` (litres/minute), `diverter_valve_position` (percent), `external_pump_active`, `fan_speed` (rpm), `fan_speed_setpoint` (rpm), `flame_active`, `flame_ionization_current` (microamperes), `flow_temperature` (celsius), `flow_temperature_setpoint` (celsius), `gas_valve_active`, `heating_switch_active`, `modulation_setpoint` (percent), `primary_circuit_flow_rate` (litres/minute), `return_temperature_c` (celsius), `storage_loading_pump_level` (percent), `water_pressure` (bar) |
+| `boiler_config` | `central_heating_pump_mode`, `dhw_operating_mode`, `dhw_partial_load_power` (kW), `heating_partial_load_power` (kW), `installer_phone_number`, `maximum_dhw_flow_temperature_setpoint` (celsius), `maximum_heating_flow_temperature_setpoint` (celsius), `service_time_remaining` (hours) |
+| `boiler_diagnostics` | `central_heating_operating_time` (hours), `central_heating_start_count`, `dhw_operating_time` (hours), `dhw_start_count`, `dhw_status_raw`, `fan_operating_time` (hours), `fire_control_deactivation_count`, `heating_status_raw`, `pump_operating_time` (hours), `temperature_limiter_deactivation_count` |
+
+#### Energy
+
+| Record | Fields |
+| --- | --- |
+| `energy_totals` | `catalogue_directions`, `electric`, `gas`, `solar`, `register_directions` |
+| `energy_channel` | `climate`, `dhw` |
+| `energy_series` | `monthly` (kWh), `monthly_meta`, `today` (kWh), `today_meta`, `yearly` (kWh), `yearly_meta` |
+| `energy_point_meta` | `age_seconds` (seconds), `freshness_state`, `last_observed_utc` (UTC timestamp), `provenance`, `stale` |
+| `energy_direction` | `name`, `family`, `variant`, `field`, `direction`, `period`, `source`, `usage`, `freshness`, `level`, `label`, `value_kwh` (kWh), `raw`, `scope_year`, `scope_month`, `observed_at` (UTC timestamp) |
+
+#### Weekly programs
+
+| Record | Fields |
+| --- | --- |
+| `schedule_status` | `programs` |
+| `schedule_program` | `config`, `days`, `hc`, `slots_used`, `zone` |
+| `schedule_day_program` | `slots`, `weekday` |
+| `schedule_timer_slot` | `end_hour` (hours), `end_minute` (minutes), `start_hour` (hours), `start_minute` (minutes), `temperature_c` (celsius), `temperature_raw` (decicelsius) |
+| `schedule_config` | `has_temperature`, `max_slots`, `max_temp_c` (celsius), `min_duration` (minutes), `min_temp_c` (celsius), `temp_slots`, `time_resolution` (minutes) |
+
+#### Modules, remote controls and the adapter
+
+| Record | Fields |
+| --- | --- |
+| `fm5_interpretation` | `degraded_reason`, `evidence_revision`, `mode` |
+| `radio_device` | `device_class_address`, `device_connected`, `device_model`, `device_paired`, `firmware_version`, `group`, `hardware_identifier`, `instance`, `reception_strength` (count), `remote_control_address`, `room_humidity_pct` (percent), `room_temperature_c` (celsius), `slot_mode`, `zone_assignment` |
+| `adapter_hardware_info` | `bootloader_checksum`, `bootloader_version`, `bus_voltage_max_dv` (decivolts), `bus_voltage_min_dv` (decivolts), `features`, `firmware_checksum`, `firmware_version`, `hardware_config`, `hardware_id`, `info_supported`, `is_ethernet`, `is_wifi`, `jumper_flags`, `jumpers`, `last_identity_query` (UTC timestamp), `last_telemetry_query` (UTC timestamp), `reset_cause`, `reset_cause_code`, `restart_count`, `supply_voltage_mv` (millivolts), `temperature_c` (celsius), `version_response_len` (bytes), `wifi_rssi_dbm` (dBm) |
+
+#### Legacy planes
+
+| Record | Fields |
+| --- | --- |
+| `legacy_controller` | `operations`, `planes` |
+| `legacy_plane` | `name`, `reads` |
+| `legacy_read` | `fields`, `method`, `raw_hex`, `sent`, `unresolved` |
+| `legacy_field` | `circuit_roles`, `grade`, `name`, `raw_hex`, `unit`, `valid`, `value` |
+| `legacy_operation` | `name`, `namespace`, `plane`, `unresolved` |
+
+#### Devices
+
+| Record | Fields |
+| --- | --- |
+| `device` | `address`, `addresses`, `device_id`, `discovery_source`, `display_name`, `energy_totals`, `hardware_version`, `mac_address`, `manufacturer`, `part_number`, `planes`, `product_family`, `product_model`, `projections`, `role`, `serial_number`, `software_version`, `verification_state` |
+| `plane` | `methods`, `name` |
+| `method` | `name`, `primary`, `read_only`, `response`, `secondary` |
+| `response_schema` | `fields` |
+| `field` | `name`, `size`, `type` |
+| `projection` | `edges`, `nodes`, `plane` |
+| `projection_node` | `canonical_path`, `id`, `path` |
+| `projection_edge` | `from`, `id`, `to` |
+
+#### Bus observation
+
+| Record | Fields |
+| --- | --- |
+| `bus_summary` | `counters`, `last_updated_at`, `messages`, `periodicity`, `reconstructor_invalid_src_class_skipped_total`, `reconstructor_prefix_resync_skipped_total`, `status` |
+| `bus_observability_status` | `bus_admission`, `capability`, `degraded`, `feature_flags`, `last_updated_at`, `publisher_cadence_sec`, `publisher_cadence_source`, `startup`, `timing_quality`, `transport_class`, `warmup` |
+| `bus_observability_capability` | `active_supported`, `broadcast_supported`, `endpoint_state`, `passive_available`, `passive_reason`, `passive_state`, `passive_supported`, `tap_connected` |
+| `bus_observability_warmup` | `blocker`, `completed_transactions`, `completion_mode`, `elapsed_seconds`, `required_transactions`, `state` |
+| `bus_observability_startup` | `cache_epoch`, `last_updated_at`, `live_epoch`, `phase`, `reason` |
+| `bus_observability_timing_quality` | `active`, `busy`, `passive`, `periodicity` |
+| `bus_observability_degraded` | `active`, `reasons` |
+| `bus_observability_counters` | `periodicity_budget_overflow_total`, `series_budget_overflow_total` |
+| `bus_bounded_list_summary` | `capacity`, `count` |
+| `observe_first_feature_flag_state` | `external_write_policy`, `last_updated_at`, `normalizations`, `observe_first_enabled`, `passive_config_direct_apply`, `passive_state_direct_apply` |
+| `bus_admission` | `source_selection` |
+| `bus_admission_source_selection` | `active_probe`, `automatic_retry_scheduled`, `companion_target`, `failed_source`, `last_successful_source`, `mode`, `next_action`, `outcome`, `reason`, `rejected_candidates`, `retryable`, `selected_source`, `state` |
+| `bus_admission_active_probe` | `opcode`, `status`, `target` |
+| `bus_admission_rejected_candidate` | `evidence_provenance`, `occupancy_state`, `reason`, `source` |
+| `bus_messages_list` | `capacity`, `count`, `items`, `status` |
+| `bus_message` | `family`, `frame_type`, `observed_at`, `outcome`, `request_len`, `response_len`, `scope`, `source_address`, `target_address` |
+| `bus_periodicity_list` | `capacity`, `count`, `items`, `status` |
+| `bus_periodicity_entry` | `family`, `last_interval`, `last_seen`, `max_interval`, `mean_interval`, `min_interval`, `primary`, `sample_count`, `secondary`, `source_bucket`, `state`, `target_bucket` |
+| `bus_identification_evidence` | `count`, `decoded`, `evidence_class`, `items`, `notice`, `qualification`, `session_id` |
+| `bus_identification_evidence_item` | `address`, `captured_at`, `request_hex`, `response_hex`, `sequence`, `session_id` |
+| `bus_protocol_specimen` | `count`, `family`, `first_seen_at`, `frame_type`, `last_seen_at`, `outcome`, `request_hex`, `request_len`, `response_hex`, `response_len`, `source`, `target` |
+
+#### Register watch
+
+| Record | Fields |
+| --- | --- |
+| `watch_summary` | `activation_counts`, `degraded`, `direct_apply_eligibility_classes`, `freshness_classes`, `inventory`, `last_updated_at` |
+| `watch_summary_inventory` | `evictable_entries`, `pin_classes`, `pinned_entries`, `state_classes`, `static_pinned_footprint`, `total_entries`, `write_confirm_pinned_active` |
+| `watch_summary_activation_counts` | `active_keys`, `catalog_descriptors`, `source_classes` |
+| `watch_summary_class_count` | `class`, `count` |
+| `watch_summary_degraded` | `active`, `compactor_degraded`, `pinned_budget_degraded`, `reasons`, `shadowing_enabled` |
+
+Three of these records state how far a value is confirmed. `legacy_field` has `grade`
+beside `raw_hex` and `unit`. `energy_direction` has `level` beside `raw` and
+`value_kwh`. `legacy_read` has the whole reply in `raw_hex` and the open question in
+`unresolved`.
+
+### Registers and catalogue values
+
+Below its transport node the eBUS driver has one node for each device. A register that
+the driver reads and whose unit is known is a value of a point node of its device
+class. Its `local` is the register name, `unit` its native unit, `raw` its bytes and
+`channel` in the descriptor its instance number.
+
+| Device class | Node kind | Examples of names |
+| --- | --- | --- |
+| Controller | `native.device.controller` | `differential_control_sensor_1_temperature`, `ventilation_fan_speed_limit_maximum_at_day` |
+| Boiler | `native.device.boiler` | `central_heating_operating_time`, `dhw_operating_time` |
+| Heat pump | `native.device.heat_pump` | `environmental_power`, `compressor_dhw_start_count` |
+| Heat pump interface unit | `native.device.heat_pump_interface_unit` | `compressor_speed`, `electrical_input_power` |
+
+A ventilation system has no class of its own: its registers are controller registers
+whose names begin with `ventilation_`.
+
+These methods belong to the device node. They are called with `ebusreg_call` or with
+the MCP tool `driver_method_call`:
+
+| Method | Answer |
+| --- | --- |
+| `retained_registers` | Every register that the driver holds for the device: `Name`, `Selector`, `Raw`, `Native`, `SI`, `Level`, `ReceivedAt` and `age_ns`. `Level` is the grade of the interpretation. The optional input filters by `group`, `instance` and `name` |
+| `decode_vaillant_catalogue` | The catalogue interpretation of a reply: `found`, `raw`, `decode` with its `grade`, and `reason` when it gives no value |
+| `vendor_observations` | The retained observations of a device of another maker |
+| `set_circulation_pump`, `set_diverter_valve`, `set_heating_pump`, `set_accessory_relays`, `set_io_expander` | Write one heat pump output |
+| `set_module_outputs`, `set_module_mixer` | Write the outputs of a function module |
+
+The names, selectors and evidence of the registers are in
+[helianthus-docs-ebus](https://github.com/Project-Helianthus/helianthus-docs-ebus/tree/main/protocols/vaillant).
+
+### Calling a method
+
+`<namespace>_call` returns a `tree_method_result`. `native` is base64 of the result of
+the method; `error` says that the call itself failed. For a semantic operation the
+result has `status`, `kernel_outcome`, `delivery`, `acknowledgement`,
+`readback_relation`, `reason` and `compound_execution`.
+
+```graphql
+mutation Call($key: member_key_input!, $input: String) {
+  ebusreg_call(key: $key, input: $input) { native error }
+}
+```
+
+[Methods of the eBUS driver](mcp.md#methods-of-the-ebus-driver) lists the methods with
+their arguments. The accepted setting keys, their bounds and the write authority are in
+[config-setter-mutation-surface.md](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/config-setter-mutation-surface.md).
+
+### Subscriptions
+
+`<namespace>_subscribe` returns a `tree_stream_event`; `native` is base64 of one event.
+The eBUS driver declares these streams on its instance node:
+
+| Stream | Event |
+| --- | --- |
+| `broadcast` | A broadcast frame with `source`, `target`, `primary`, `secondary` and `data`. The optional input filters by `primary` and `secondary` |
+| `zone_update`, `dhw_update`, `energy_update`, `boiler_status_update`, `radio_devices_update` | The changed record, with the field names of the view |
+| `explorer_scan_progress` | The progress of a register scan |
+
+```graphql
+subscription Changes($key: member_key_input!) {
+  ebusreg_subscribe(key: $key) { native }
+}
+# $key.local is one of: broadcast, zone_update, dhw_update, energy_update,
+# boiler_status_update, radio_devices_update, explorer_scan_progress
+```
+
+- **WebSocket**: the subprotocols `graphql-transport-ws` and `graphql-ws`.
+- **SSE**: a request with `Accept: text/event-stream` or `?sse=1`, as GET query
+  parameters or a POST JSON body.
+
+A subscription continues with the next generation of the driver. It ends with an error
+when that generation declares another schema for the stream.
 
 ## Semantic Startup Runtime Contract
 
-The semantic runtime distinguishes cache bootstrap from live updates during startup.
+The eBUS driver distinguishes cache bootstrap from live updates during startup. The
+state is in `bus_summary` of the [eBUS view](#the-ebus-view).
 
 - `bus_summary.status.startup { phase cache_epoch live_epoch reason }` exposes the
   machine-readable startup readiness surface used by proof-mode orchestration
@@ -814,9 +387,7 @@ The semantic runtime distinguishes cache bootstrap from live updates during star
   discovered a root before and the product catalog classifies no inventory
   identity as a controller. Otherwise it is null, so existing outputs are
   unchanged. The phase is unchanged by the reason; with the
-  reason set, the boot-live timeout still moves the phase to `DEGRADED`. MCP
-  `ebus_v1_bus_summary_get` carries the same value in `status.startup.reason`
-  and omits the field when no reason applies. See
+  reason set, the boot-live timeout still moves the phase to `DEGRADED`. See
   [Startup reason](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/startup-semantic-fsm.md#startup-reason-without-a-supported-heat-source-data-path).
 - Cache-backed semantic payload may be published first and treated as stale bootstrap data.
 - Runtime transitions through startup phases (`BOOT_INIT` → `CACHE_LOADED_STALE` → `LIVE_WARMUP` → `LIVE_READY`, with `DEGRADED` timeout fallback).
@@ -842,13 +413,15 @@ Example startup-readiness query:
 
 ```graphql
 query {
-  bus_summary {
-    status {
-      startup {
-        phase
-        cache_epoch
-        live_epoch
-        reason
+  ebusreg_view_ebusreg_query(instance: "primary") {
+    bus_summary {
+      status {
+        startup {
+          phase
+          cache_epoch
+          live_epoch
+          reason
+        }
       }
     }
   }
@@ -859,6 +432,47 @@ Authoritative startup FSM and transition details are documented in [`architectur
 Zone lifecycle details are documented in [`architecture/zone-presence-fsm.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/zone-presence-fsm.md).
 DHW lifecycle details are documented in [`architecture/dhw-freshness-fsm.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/dhw-freshness-fsm.md).
 Structural family/instance discovery rules are documented in [`../architecture/semantic-structure-discovery.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/semantic-structure-discovery.md) and [`../architecture/b524-structural-decisions.md`](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/b524-structural-decisions.md).
+
+## Devices and projections of the eBUS registry
+
+Vocabulary: `plane`, `planes` and `projections` on this page name registry planes, the
+per-device views of the eBUS registry, and registry projections, the plane-scoped
+graphs of one device. They are native registry views, not a plane, a lens or a target
+projection of the
+[common semantic contract](https://github.com/Project-Helianthus/helianthus-docs-semantic/blob/main/api/v1/graph.md).
+
+Address semantics:
+
+- `address` is the canonical primary eBUS address for the physical device node.
+- `addresses` contains canonical + alias faces observed for that same device.
+- `device(address:)` accepts either the canonical address or any alias address from `addresses`.
+- Explicit topology alias evidence (source/target or canonical-companion) MAY group
+  faces, but it does not create or prove a cross-address stable identity.
+  A cross-address identity merge is permitted only when the exact normalized
+  `(manufacturer, device_id, serial_number)` triple matches. A shared manufacturer
+  + serial number or manufacturer + MAC address MUST NOT merge independent faces,
+  and a differing `device_id` cannot satisfy that exact triple. `device_id` remains
+  exported as model/provider metadata for the canonical entry. Before that exact
+  comparison, fixed-width native `device_id` decoding removes only terminal NUL
+  (`0x00`) and ASCII-space (`0x20`) padding; the registry separately trims outer
+  Unicode whitespace and folds case for all three members while preserving
+  internal punctuation. `VR_71` and `VR71` therefore remain distinct; a GraphQL
+  selector, display label, or product code does not create identity equivalence.
+  The canonical machine-readable companion is the public
+  schema-v2 [qualified-identity policy](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/regulator-qualified-identity-policy.json);
+  this API page retains its explanatory consumer contract.
+
+### Schema snapshots of the registry
+
+The builder of the gateway keeps a model of the registry for the
+[projection snapshot endpoint](#projection-snapshot-endpoint):
+
+- **Registry-driven types**: devices, planes, and methods are enumerated from the registry; each method includes frame primary/secondary bytes and a **response schema** (fields + data types) selected via the schema selector for the device’s address/hardware version.
+- **Projections in snapshots**: projection graphs are included in each schema snapshot (`device.projections`) alongside planes and methods.
+- **Projection validation**: projections are validated during schema build; invalid projection graphs fail the build and surface a schema error.
+- **Rebuild on registry change**: `Start(ctx)` performs an initial build and listens on a `changes` channel; each signal triggers a rebuild. If no channel is provided, callers can trigger rebuilds via `Rebuild()`.
+- **Graceful channel close**: if the `changes` channel is closed, the builder stops listening instead of spinning rebuilds.
+- **Revisioned snapshots**: each successful rebuild increments a revision counter; `Schema()` returns a deep-copied snapshot to keep callers insulated from concurrent rebuilds.
 
 ### Projection Notes
 
@@ -879,84 +493,17 @@ Projections are plane-scoped graphs attached to each device. The API exposes:
 
 ```graphql
 query ProjectionBrowserProjections($address: Int!) {
-  device(address: $address) {
-    address
-    addresses
-    manufacturer
-    device_id
-    projections {
-      plane
-      nodes {
-        id
-        path
-        canonical_path
+  ebusreg_view_ebusreg_query(instance: "primary") {
+    device(address: $address) {
+      address
+      addresses
+      manufacturer
+      device_id
+      projections {
+        plane
+        nodes { id path canonical_path }
+        edges { id from to }
       }
-      edges {
-        id
-        from
-        to
-      }
-    }
-  }
-}
-```
-
-#### Example response
-
-```json
-{
-  "data": {
-    "device": {
-      "address": 50,
-      "addresses": [50, 236],
-      "manufacturer": "Vaillant",
-      "device_id": "synthetic-family",
-      "projections": [
-        {
-          "plane": "Service",
-          "nodes": [
-            {
-              "id": "Service:/ebus/addr@50/device@synthetic-family",
-              "path": "Service:/ebus/addr@50/device@synthetic-family",
-              "canonical_path": "Service:/ebus/addr@50/device@synthetic-family"
-            },
-            {
-              "id": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "path": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "canonical_path": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data"
-            }
-          ],
-          "edges": [
-            {
-              "id": "Service:Service:/ebus/addr@50/device@synthetic-family->Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "from": "Service:/ebus/addr@50/device@synthetic-family",
-              "to": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data"
-            }
-          ]
-        },
-        {
-          "plane": "Observability",
-          "nodes": [
-            {
-              "id": "Service:/ebus/addr@50/device@synthetic-family",
-              "path": "Observability:/ebus/addr@50/device@synthetic-family",
-              "canonical_path": "Service:/ebus/addr@50/device@synthetic-family"
-            },
-            {
-              "id": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "path": "Observability:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "canonical_path": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data"
-            }
-          ],
-          "edges": [
-            {
-              "id": "Observability:Service:/ebus/addr@50/device@synthetic-family->Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data",
-              "from": "Service:/ebus/addr@50/device@synthetic-family",
-              "to": "Service:/ebus/addr@50/device@synthetic-family/method@get_operational_data"
-            }
-          ]
-        }
-      ]
     }
   }
 }
@@ -1008,147 +555,347 @@ Accept: application/json
 }
 ```
 
-## Projection Browser (`/ui`)
+### Projection Browser (`/ui`)
 
-The projection browser is a read-only projection explorer served at `/ui` by default. It uses a single GraphQL query to fetch projections for all devices, then renders the device list, plane picker, projection graph, and node details. The browser auto-refreshes on an interval (default 5s) and exposes manual refresh + pause/resume controls. This surface is separate from the Portal shell/API served under `/portal` and `/portal/api/v1`.
+The projection browser is a read-only page at `/ui`. It reads the `devices` of the eBUS
+view and shows the device list, the plane picker, the graph and the node details. The
+plane picker shows `Service`, `Observability`, `Debug` and `Virtual` first, then any
+other plane of the device. The [Portal](portal.md) is a separate page.
 
-### GraphQL projection query
+## Types of the eBUS view
+
+The types below are those that the merged driver declares. The
+[record tables](#records-of-the-ebus-view) list every other record.
+
+### Types (Current)
 
 ```graphql
-query ProjectionBrowserProjections {
-  devices {
-    address
-    addresses
-    manufacturer
-    device_id
-    projections {
-      plane
-      nodes { id path canonical_path }
-      edges { id from to }
-    }
-  }
+type ebusreg_device {
+  address: Int!
+  addresses: [Int!]!
+  device_id: String!
+  discovery_source: String
+  verification_state: String
+  display_name: String
+  energy_totals: ebusreg_energy_totals
+  hardware_version: String!
+  mac_address: String
+  manufacturer: String!
+  part_number: String
+  planes: [ebusreg_plane!]!
+  product_family: String
+  product_model: String
+  projections: [ebusreg_projection!]!
+  role: String
+  serial_number: String
+  software_version: String!
+}
+
+type ebusreg_plane {
+  methods: [ebusreg_method!]!
+  name: String!
+}
+
+type ebusreg_method {
+  name: String!
+  primary: Int!
+  read_only: Boolean!
+  response: ebusreg_response_schema!
+  secondary: Int!
+}
+
+type ebusreg_response_schema {
+  fields: [ebusreg_field!]!
+}
+
+type ebusreg_field {
+  name: String!
+  size: Int!
+  type: String!
+}
+
+type ebusreg_projection {
+  edges: [ebusreg_projection_edge!]!
+  nodes: [ebusreg_projection_node!]!
+  plane: String!
+}
+
+type ebusreg_projection_node {
+  canonical_path: String!
+  id: String!
+  path: String!
+}
+
+type ebusreg_projection_edge {
+  from: String!
+  id: String!
+  to: String!
+}
+
+type ebusreg_zone_state {
+  heating_demand_pct: Float
+  hvac_action: String!
+  zone_room_humidity: Float
+  zone_room_temperature: Float
+  zone_special_function_mode: String!
+  zone_valve_position: Float
+}
+
+type ebusreg_energy_channel {
+  climate: ebusreg_energy_series!
+  dhw: ebusreg_energy_series!
+}
+
+type ebusreg_energy_series {
+  monthly: [Float!]
+  monthly_meta: [ebusreg_energy_point_meta!]
+  today: Float!
+  today_meta: ebusreg_energy_point_meta!
+  yearly: [Float!]
+  yearly_meta: [ebusreg_energy_point_meta!]
+}
+
+type ebusreg_circuit_managing_device {
+  address: Int
+  device_id: String
+  role: String!   # REGULATOR, FUNCTION_MODULE or UNKNOWN
+}
+
+type ebusreg_system_state {
+  dhw_cylinder_bottom_temperature: Float
+  dhw_cylinder_top_temperature: Float
+  flow_temperature: Float
+  maintenance_active: Boolean
+  outdoor_temperature: Float
+  outdoor_temperature_daily_average: Float
+  system_off: Boolean
+  water_pressure: Float
+}
+
+type ebusreg_system_config {
+  adaptive_heating_curve_enabled: Boolean
+  dhw_flow_temperature_setpoint_maximum: Float
+  dhw_outdoor_bivalence_temperature_limit: Float
+  dhw_outdoor_bivalence_temperature_limit_bound: ebusreg_system_config_bound
+  heating_flow_temperature_setpoint_maximum_at_heat_pump_fault: Float
+  heating_outdoor_alternative_temperature_limit: Float
+  heating_outdoor_bivalence_temperature_limit: Float
+  installer_access_code: Int
+  installer_name: String
+  installer_phone_number: String
+  maintenance_date: String
+  room_humidity_limit_maximum: Int
+}
+
+# The active write bound of the setter key dhw_outdoor_bivalence_temperature_limit.
+type ebusreg_system_config_bound {
+  max_c: Float!
+  min_c: Float!
+  narrowed_only: Boolean!
+  profile: String!   # empty unless the source is "controller_profile"
+  reason: String!    # empty unless the source is "unmatched_policy"
+  source: String!    # "controller_profile" or "unmatched_policy"
+}
+
+type ebusreg_system_properties {
+  functional_module_configuration_code: Int
+  hydraulic_scheme_code: Int
 }
 ```
 
-**Notes**
+The boiler records combine two native sources. Most fields come from the B509 registers of
+the boiler; a small set comes from the B524 values that the controller mirrors. The sources
+are in the
+[boiler register map](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b509-boiler-register-map.md).
 
-- `projection.plane` is the plane label shown in the projection browser plane picker (ordered with defaults `Service`, `Observability`, `Debug`, `Virtual`, then any device-specific planes).
-- `projection_node.id` is the canonical Service path for the node, so it is stable across planes within a snapshot.
-- `projection_node.path` is the plane-specific path shown in the projection browser.
-- `projection_node.canonical_path` is the Service-plane path used to correlate nodes across planes.
+### Current Device Face Discovery Provenance
 
-### Projection snapshot endpoint
+**Conclusion: Proven.**
 
-The gateway exposes a lightweight HTTP endpoint to fetch a single projection graph from the latest schema snapshot (outside GraphQL). The projection browser uses GraphQL; the snapshot endpoint is intended for lightweight or plane-specific clients. The default path is `/snapshot` and can be configured via `-snapshot-path`.
+The current gateway schema exposes the nullable snake_case fields
+`ebusreg_device.discovery_source` and `ebusreg_device.verification_state`. They are independent
+label dimensions. Valid non-null values are the Cartesian product of the
+separately allowed source and state sets; no source label determines or
+restricts the state label.
 
-**Request**
+The label contract was accepted at reviewed gateway HEAD
+`77b898633672e123a05d39a3cf46398cce2d72ab`. The reviewed and merge tree is
+identical at `bb8f59fed4be68104d8ab206f55f7f32ea33e031`; the accepted squash
+merge on gateway `main` is `f5cd9c51c60bdf422e8fc1b5690fbde52a393be3`; and the
+accepted registry dependency is `e24532a50caa00c113751b98b88239e045d731e8`.
+The eBUS driver serves the two fields today.
 
-- Method: `GET`
-- Query params:
-  - `address` (required): device address as decimal or hex (e.g., `16` or `0x10`)
-  - `plane` (required): projection plane name (e.g., `Service`, `Observability`, `Debug`)
+Allowed `discovery_source` labels:
 
-#### Example request
+| label |
+|---|
+| `static_seed` |
+| `passive_observed` |
+| `active_confirmed` |
 
-```
-GET /snapshot?address=0x10&plane=Observability
-Accept: application/json
-```
+Allowed `verification_state` labels:
 
-#### Example response
+| label |
+|---|
+| `candidate` |
+| `corroborated_pending` |
+| `identity_confirmed` |
 
-```json
-{
-  "address": 16,
-  "plane": "Observability",
-  "nodes": [
-    {
-      "id": "Service:/ebus/addr@16/device@synthetic-family",
-      "path": "Observability:/ebus/addr@16/device@synthetic-family",
-      "canonical_path": "Service:/ebus/addr@16/device@synthetic-family"
-    },
-    {
-      "id": "Service:/ebus/addr@16/device@synthetic-family/method@get_operational_data",
-      "path": "Observability:/ebus/addr@16/device@synthetic-family/method@get_operational_data",
-      "canonical_path": "Service:/ebus/addr@16/device@synthetic-family/method@get_operational_data"
-    }
-  ],
-  "edges": [
-    {
-      "id": "Observability:Service:/ebus/addr@16/device@synthetic-family->Service:/ebus/addr@16/device@synthetic-family/method@get_operational_data",
-      "from": "Service:/ebus/addr@16/device@synthetic-family",
-      "to": "Service:/ebus/addr@16/device@synthetic-family/method@get_operational_data"
-    }
-  ]
+**Open difference.** For the second state the merged driver writes `corroborated`, over
+GraphQL and MCP. The accepted contract above and the
+[acceptance page](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/07-live-validation-acceptance.md)
+say `corroborated_pending`; the
+[address table model](https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/architecture/atr/01-address-table-model.md)
+says `corroborated`. Which label is final is not decided. Until then a client must expect
+`corroborated` from the gateway.
+
+When a registry device has no address-slot record for the selected face, both
+fields resolve to GraphQL `null`. `null` is the absence representation, not a
+fourth source or verification label. A slotless entry remains visible through
+`devices` and `device(address:)`; the absence of provenance does not invalidate
+its canonical identity or address fields. This matches MCP, where both
+snake-case provenance members are `null` for the same slotless condition.
+
+Typical initial combinations are examples, not an exhaustive pairing rule:
+
+| `discovery_source` | `verification_state` |
+|---|---|
+| `static_seed` | `candidate` |
+| `passive_observed` | `corroborated_pending` |
+| `active_confirmed` | `identity_confirmed` |
+
+The accepted registry rule requires `discovery_source` to preserve the original
+native discovery source. Verification advancement MUST NOT rewrite
+`static_seed` or `passive_observed` to `active_confirmed`. Retained
+`static_seed` / `identity_confirmed` and `passive_observed` / `identity_confirmed`
+forms are valid. Invalid labels remain rejected.
+
+`devices` selects the face at each device's canonical primary `address`.
+`device(address:)`
+accepts a canonical address or an alias address and projects that queried
+canonical or alias face's discovery provenance. In either selection, the
+returned device identity remains canonical and `address` remains the canonical
+primary address. `device(address:)` returns `null` for an unknown address.
+
+```graphql
+type ebusreg_query {
+  devices: [ebusreg_device!]!
+  device(address: Int): ebusreg_device
 }
 ```
 
-[basv0-profile]:
-  https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524-basv0-profile-v1.md
+A request without `address`, or with an address outside 0 to 255, is refused.
 
-[gateway-bound-discovery]:
-  https://github.com/Project-Helianthus/helianthus-gateway/issues/1034
+Topology alias grouping, qualified cross-address identity, native observation,
+and per-face discovery provenance are distinct records. Topology grouping does
+not prove identity; only the documented qualified identity rule may establish a
+cross-address identity. A discovery source or verification state does not prove
+a supported device, current qualification, stable cross-address identity, or
+live behavior.
 
-### Handler Construction
+### FM5 Interpretation Verdict
 
-`NewHandler(builder)` returns an `http.Handler` backed by the query schema. `cmd/gateway` uses `NewInvokeHandler(builder, registry, invoker)` for `/graphql` and `NewSubscriptionHandler(builder, registry, invoker, hub)` for `/graphql/subscriptions`.
+**Status:** Served by the eBUS driver, with the open differences below.
+
+The contract of the verdict, the same over MCP and GraphQL:
+
+```graphql
+type query {
+  fm5_interpretation: fm5_interpretation
+}
+
+type fm5_interpretation {
+  mode: fm5_semantic_mode!
+  degraded_reason: fm5_semantic_degraded_reason
+  evidence_revision: String!
+}
+
+enum fm5_semantic_mode {
+  INTERPRETED
+  GPIO_ONLY
+  ABSENT
+}
+
+enum fm5_semantic_degraded_reason {
+  CONTROLLER_UNREACHABLE
+  CONFIGURATION_UNAVAILABLE
+  CONFIGURATION_NOT_INTERPRETABLE
+  SOLAR_ACQUISITION_FAILED
+  CYLINDER_ACQUISITION_FAILED
+  EVIDENCE_STALE
+  INCOHERENT_ACQUISITION
+}
+```
+
+`fm5_interpretation` is nullable until the first coherent structural
+classification. A null value is the only bootstrap/unavailable
+representation and must not synthesize `GPIO_ONLY` or `ABSENT`. Once a verdict
+exists, only `mode` and `evidence_revision` are non-null. `degraded_reason`
+remains nullable and is null for healthy `INTERPRETED` and fresh coherent
+`ABSENT`. A degraded verdict carries one closed reason; `GPIO_ONLY` requires
+fresh coherent structural evidence and carries only
+`CONFIGURATION_NOT_INTERPRETABLE`.
+
+`mode` is the last coherent structural classification and does not change on a
+transient acquisition failure. A healthy current `INTERPRETED` result and a
+fresh coherent `ABSENT` result have null `degraded_reason`; a transient reason
+may accompany the unchanged retained mode and marks retained values non-current.
+`evidence_revision` binds all fields to one acquisition result. Existing
+`fm5_semantic_mode` remains stable for current consumers but does not authorize a
+client to infer degradation. The canonical shared behavior and reason
+precedence are defined in
+[`eebus-operator-admin.md`](https://github.com/Project-Helianthus/helianthus-docs-eebus/blob/main/api/eebus-operator-admin.md).
+
+**Open differences.** The merged driver differs from this contract in its form, over
+GraphQL and MCP. A client must expect the right column until the difference is resolved.
+
+| Contract | Merged driver |
+| --- | --- |
+| `fm5_interpretation` is null before the first classification | The type is `ebusreg_fm5_interpretation!`: a record whose three fields are empty strings |
+| `degraded_reason` is null when there is no reason | An empty string |
+| `mode` and `degraded_reason` are enums | Both are `String!` with the same words |
+| Nothing states `ABSENT` without evidence | `fm5_semantic_mode` is `ABSENT` before the first classification |
+
+An empty `evidence_revision` therefore means that there is no verdict yet.
 
 ## Mutation Surface (Implemented)
 
-The `invoke` mutation validates parameters against the method signature and routes the request through the Router/Bus stack.
+The gateway has two kinds of mutation: the [semantic operation](semantic-operation-route.md)
+and the calls of a driver namespace. For the eBUS driver:
 
 ```graphql
 type mutation {
-  invoke(address: Int!, plane: String!, method: String!, params: json): invoke_result!
-  set_boiler_config(field: String!, value: String!): boiler_config_mutation_result!
-  set_system_config(field: String!, value: String!): config_mutation_result
+  ebusreg_call(key: member_key_input!, input: String): tree_method_result
 }
 
-type invoke_result {
-  ok: Boolean!
-  error: invoke_error
-  result: json
-}
-
-type invoke_error {
-  message: String!
-  code: String!
-  category: String!
-}
-
-type boiler_config_mutation_result {
-  success: Boolean!
+type tree_method_result {
+  native: String
   error: String
-}
-
-type config_mutation_result {
-  success: Boolean!
-  error: String
+  status: String
+  kernel_outcome: String
+  delivery: String
+  acknowledgement: String
+  readback_relation: String
+  reason: String
+  compound_execution: semantic_compound_execution
 }
 ```
 
-### Behavior
-
-- **Parameter validation**: params are checked against either the template schema (`ParamSchema`) or a template builder (`Build`).
-  - Whole-number JSON numerics are accepted for integer fields (for example GraphQL-decoded `float64(2.0)` and `json.Number("2")`).
-  - Fractional values for integer fields are rejected (`INVALID_PAYLOAD`).
-- **Error mapping**: typed errors are mapped to `code`/`category` (e.g., `TIMEOUT` → `TRANSIENT`, `NO_SUCH_DEVICE` → `DEFINITIVE`).
-- **Result normalization**: `types.Value{Valid:false}` fields are returned as `null` in the JSON result map.
-- **Boiler writes**: `set_boiler_config` accepts exactly the keys `maximum_heating_flow_temperature_setpoint`, `maximum_dhw_flow_temperature_setpoint`, `heating_partial_load_power`, `dhw_partial_load_power`, `installer_phone_number` and the provisional `central_heating_pump_mode`, whose register meaning is open; [the MCP setter tables](./mcp.md#boiler-setter-keys) list their selectors and bounds. The mutation accepts the value as a string, rejects non-finite input, enforces server-side ranges, and only reports success after B509 ack + read-back confirmation.
-- **Boiler write normalization**: `DATA2c` boiler temperature writes publish the normalized wire value, not the raw input string. `UCH` power-limit writes require whole-number kW.
+The setting methods `set_system_config`, `set_boiler_config`, `set_zone_config` and
+`set_circuit_config` return one JSON object in `native`. For an accepted write it is
+`{"success":true,"error":null}`. For a refused write `success` is false and `error` has the
+cause; `tree_method_result.error` is then null, because the call itself succeeded. The method
+`invoke` checks its parameters against the signature of the device method and sends the
+request through the router of the driver.
 
 ### System Config Write Bounds
 
-This contract is implemented by the gateway's GraphQL system-bounds resolver
-(`graphql/system_bounds.go`), the `set_system_config` mutation path
-(`graphql/mutations.go`), and the MCP tool `ebus_v1_semantic_system_set_config`
-handler in companion gateway [pull request #1033](https://github.com/Project-Helianthus/helianthus-gateway/pull/1033),
-which defines the system-bounds behaviour described here.
+The eBUS driver enforces this contract in its method `set_system_config`, over
+GraphQL and MCP alike.
 The contract test [`tests/test_system_config_bound_contract.py`](https://github.com/Project-Helianthus/helianthus-docs/blob/main/tests/test_system_config_bound_contract.py)
 in this repository pins the documented members and examples.
 
-The `set_system_config(field, value)` mutation, the MCP tool
-`ebus_v1_semantic_system_set_config`, and the registry/invoker mutation path
+The method `set_system_config` and a write through the method `invoke`
 share one validation rule for the `dhw_outdoor_bivalence_temperature_limit` key (register
 `GG=0x00`, `RR=0x0001`): the accepted range is not fixed, it is resolved per
 controller.
@@ -1203,8 +950,8 @@ match (none is reachable until identities are acquired at discovery, gateway
   profile without a bound for this selector, or an unqualified or invalid
   profile bound), the range `-20..50` applies. A controller family whose
   profile is not seeded therefore falls under this policy until a profile is added, even when other documentation
-  lists a wider catalog range for it. The registry/invoker write path
-  (`ebus_v1_rpc_invoke`-style writes through the registry) has no API qualifier
+  lists a wider catalog range for it. A write through `invoke`
+  has no API qualifier
   and therefore always applies the unmatched policy.
 - **Before any bus write.** A value outside the active bound is rejected
   before the first bus frame of the write is sent, with `success: false`. The
@@ -1221,9 +968,9 @@ match (none is reachable until identities are acquired at discovery, gateway
   `dhw_flow_temperature_setpoint_maximum` and `installer_access_code` keep
   their fixed ranges and carry no bound.
 
-`system_config_bound` publishes `min_c`, `max_c`, and `narrowed_only`.
+`ebusreg_system_config_bound` publishes `min_c`, `max_c`, and `narrowed_only`.
 
-`system_config.dhw_bivalence_point_bound` publishes the resolved bound so a consumer can
+`ebusreg_system_config.dhw_outdoor_bivalence_temperature_limit_bound` publishes the resolved bound so a consumer can
 limit its input control to it. The bound is resolved from current registry
 metadata at validation and at publication; published bounds update on the
 next system publication. A controller swap at the same address keeps the
@@ -1234,52 +981,13 @@ be stale. `source` is `controller_profile`
 (with `reason` one of `unknown_profile`, `unknown_register`,
 `unqualified_bound`, `invalid_bound`). `narrowed_only: Boolean!` is true for
 every profile-sourced bound and false for `unmatched_policy`; it describes
-the restriction even when the numeric bound equals the policy window. The
-MCP tool
-`ebus_v1_semantic_system_get` returns the same value as
-`config.dhw_bivalence_point_bound` with `min_c`, `max_c`, `source`, `reason`,
-`profile` and boolean `narrowed_only` .
-Before the first resolution, GraphQL returns `null` for
-`dhw_bivalence_point_bound` and MCP omits `config.dhw_bivalence_point_bound`
-entirely. Empty optional `reason` and `profile` strings are `null` in GraphQL
-and omitted in MCP.
-
-### Handler Construction
-
-`NewInvokeHandler(builder, registry, invoker)` returns an `http.Handler` backed by query + mutation schema.
-
-## Subscription Surface (Implemented)
-
-Subscriptions deliver real-time updates over WebSocket or SSE.
-
-```graphql
-type subscription {
-  broadcast(primary: Int!, secondary: Int!): broadcast_event!
-  zones_update: [zone!]!
-  dhw_update: dhw
-  energy_totals_update: energy_totals
-  boiler_status_update: boiler_status
-  system_update: system_status
-  circuits_update: [circuit_status!]!
-}
-
-type broadcast_event {
-  source: Int!
-  target: Int!
-  primary: Int!
-  secondary: Int!
-  data: [Int!]!
-}
-```
-
-### Transports
-
-- **WebSocket**: supports `graphql-transport-ws` and legacy `graphql-ws` subprotocols.
-- **SSE fallback**: request with `Accept: text/event-stream` or `?sse=1`. Supports GET query params or POST JSON body.
-
-### Handler Construction
-
-`NewSubscriptionHandler(builder, registry, invoker, hub)` returns an `http.Handler` that serves both WebSocket and SSE.
+the restriction even when the numeric bound equals the policy window. Over MCP
+the value `query.system` holds the same bound as
+`config.dhw_outdoor_bivalence_temperature_limit_bound` with `min_c`, `max_c`, `source`, `reason`,
+`profile` and boolean `narrowed_only`.
+Before the first resolution, GraphQL and MCP return `null` for
+`dhw_outdoor_bivalence_temperature_limit_bound`. The `reason` of a profile bound
+and the `profile` of an unmatched policy are empty strings in GraphQL and MCP.
 
 ## Naming limitations
 
@@ -1287,8 +995,8 @@ The six M2M contract artifacts are excluded because their shape differs from the
 
 Zone `target_temp_c` is provisional: which manual, effective heating or cooling selection determines its value?
 
-DHW `dhw_state.current_temp_c` and `dhw_config.target_temp_c` are provisional: which selector-qualified meanings should their value names express?
+[basv0-profile]:
+  https://github.com/Project-Helianthus/helianthus-docs-ebus/blob/main/protocols/vaillant/ebus-vaillant-b524-basv0-profile-v1.md
 
-Owned GraphQL object, input, enum and type names use snake_case; built-in scalars and protocol introspection names retain their protocol spelling. Enum tokens follow the owned schema; native string values retain their identity.
-
-The subscription excerpt retains members whose shape differs from the emitted interface; those members are outside this bounded spelling update.
+[gateway-bound-discovery]:
+  https://github.com/Project-Helianthus/helianthus-gateway/issues/1034

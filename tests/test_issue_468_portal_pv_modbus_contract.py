@@ -61,17 +61,30 @@ class PortalPVModbusContractTests(unittest.TestCase):
         portal = (ROOT / "api/portal.md").read_text(encoding="utf-8")
         required = (
             "GET /portal/api/v1/semantic/pv/current",
-            "POST /portal/api/v1/explorer/modbus/raw-read",
-            "M2MCurrentSnapshot",
-            "modbus_v1_raw_read",
-            "semantic_pv",
-            "modbus_raw_diagnostic",
+            "GET /portal/api/v1/semantic/storage/current",
+            "fixed `SemanticPVCurrent` or `SemanticStorageCurrent` query",
+            "The Portal has no route for raw Modbus registers.",
+            "`read-registers` of the driver namespace `modbusreg`",
+            "`modbusreg_call`",
+            "`driver_method_call`",
+            "`semantic_pv`",
+            "`semantic_storage`",
             "disabled independently by default",
+            "four reads in one second",
         )
         for phrase in required:
             self.assertIn(phrase, portal)
-        self.assertIn("accepts no endpoint, tool name, profile, asset, credential, or write", portal)
-        self.assertIn("must keep the raw route disabled", portal)
+        normalized = " ".join(portal.split())
+        self.assertIn("The method accepts no endpoint and writes nothing", normalized)
+        self.assertIn("raw words and wire bytes never enter SemReg", normalized)
+        # The gateway serves neither the raw route nor a Modbus tool of its own.
+        for retired in (
+            "/portal/api/v1/explorer/modbus/raw-read",
+            "modbus_v1_raw_read",
+            "modbus_raw_diagnostic",
+            "M2MCurrentSnapshot",
+        ):
+            self.assertNotIn(retired, portal)
 
     def test_portal_bff_keeps_m2m_credentials_out_of_browser(self) -> None:
         contract = (ROOT / "docs/platform/public-graphql-m2m-v1.md").read_text(

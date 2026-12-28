@@ -3,8 +3,15 @@
 The six M2M contract artifacts are excluded from this naming update because their shape differs from the emitted interface; docs-ebus#1166 tracks that limitation.
 
 **Current gateway status: Proven.** The gateway implements `/graphql/m2m/v1`
-on a dedicated TLS 1.3 listener. Its current SemReg queries are
-`semanticPVCurrent`, `semanticStorageCurrent`, and `semanticEVSECurrent`.
+on a dedicated TLS 1.3 listener. Its current SemReg queries have the root fields
+`semantic_pv_current`, `semantic_storage_current`, and `semantic_evse_current`, with
+the operation names `SemanticPVCurrent`, `SemanticStorageCurrent` and
+`SemanticEVSECurrent`.
+The listener also accepts the four graph reads `SemanticResources`,
+`SemanticTraversal`, `SemanticLens` and `SemanticElementCatalog`, with the root fields
+of the [semantic graph read](../../api/semantic-graph-read.md). The first three return only what
+belongs to an asset of the publication allow-list. The listener takes fixed documents
+only; see [the requests of the listener](#requests-of-the-listener).
 The older canonical-PV `m2mCurrentSnapshot` schema is an unimplemented target;
 the implemented route does not establish that target contract.
 
@@ -20,7 +27,7 @@ no client principal is derived, and retired client-certificate flags are ignored
 | Surface | Status |
 | --- | --- |
 | `/graphql/m2m/v1` | Implemented, default off |
-| `semanticPVCurrent`, `semanticStorageCurrent`, `semanticEVSECurrent` | Current SemReg queries |
+| `semantic_pv_current`, `semantic_storage_current`, `semantic_evse_current` | Current SemReg queries |
 | `m2mCurrentSnapshot` | Unimplemented target |
 | Complete gateway settings | Required for a listener |
 | Partial gateway settings | Rejected |
@@ -29,6 +36,127 @@ Sources: [handler](https://github.com/Project-Helianthus/helianthus-gateway/blob
 [configuration](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/config.go),
 [flag bindings](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/cmd/gateway/m2m_graphql_config.go),
 [listener](https://github.com/Project-Helianthus/helianthus-gateway/blob/main/cmd/gateway/m2m_graphql_runtime.go).
+
+## Requests Of The Listener
+
+A request is a `POST` to `/graphql/m2m/v1` without a query string. The body is one
+JSON object with exactly the members `operationName`, `query` and `variables`.
+
+`query` is the fixed document of the operation, as printed here. Only white space may
+differ. Another selection, an alias, or a literal argument in place of a variable gives
+`QUERY_REJECTED`. The examples of the
+[semantic graph read](../../api/semantic-graph-read.md#examples) are for the local
+`/graphql` endpoint, and the listener refuses them. Send the same arguments in
+`variables`.
+
+### Graph Reads
+
+```graphql
+query SemanticResources($cut_id: String, $page_size: Int!, $page_token: String, $kind: String, $plane: String) {
+  semantic_resources(cut_id: $cut_id, page_size: $page_size, page_token: $page_token, kind: $kind, plane: $plane)
+}
+```
+
+```graphql
+query SemanticTraversal($entry: semantic_graph_entry_input!, $direction: String!, $depth: Int!, $cut_id: String, $page_size: Int!, $page_token: String, $lens: String, $planes: [String!], $definitions: [semantic_graph_element_ref_input!]) {
+  semantic_traversal(entry: $entry, direction: $direction, depth: $depth, cut_id: $cut_id, page_size: $page_size, page_token: $page_token, lens: $lens, planes: $planes, definitions: $definitions)
+}
+```
+
+```graphql
+query SemanticLens($entry: semantic_graph_entry_input!, $direction: String!, $depth: Int!, $cut_id: String, $page_size: Int!, $page_token: String, $lens: String!) {
+  semantic_lens(entry: $entry, direction: $direction, depth: $depth, cut_id: $cut_id, page_size: $page_size, page_token: $page_token, lens: $lens)
+}
+```
+
+```graphql
+query SemanticElementCatalog {
+  semantic_element_catalog
+}
+```
+
+`variables` holds only variables that the document declares. A variable whose type ends
+in `!` is required. An optional variable may be absent or null. The catalog read takes
+`{}`. An undeclared variable, a missing required variable or a value of another type
+gives `REQUEST_INVALID`.
+
+A complete request body:
+
+```json
+{
+  "operationName": "SemanticLens",
+  "query": "query SemanticLens($entry: semantic_graph_entry_input!, $direction: String!, $depth: Int!, $cut_id: String, $page_size: Int!, $page_token: String, $lens: String!) { semantic_lens(entry: $entry, direction: $direction, depth: $depth, cut_id: $cut_id, page_size: $page_size, page_token: $page_token, lens: $lens) }",
+  "variables": {
+    "entry": {"kind": "lens_roots"},
+    "direction": "both",
+    "depth": 2,
+    "page_size": 100,
+    "lens": "lens.energy_flow"
+  }
+}
+```
+
+The answer has the record as one string of canonical JSON in `data`, under the root
+field.
+
+The listener serves a listing, a traversal and a lens from the newest cut only. To
+apply the allow-list, it lists the resources of the newest cut after each of these
+reads. When that is not the cut of the answer, the read is refused with
+`revision_conflict`. This has two effects:
+
+- A `cut_id` of an earlier cut is refused, with or without a `page_token`, also while the
+  gateway still keeps that cut for the local endpoint and MCP.
+- A read without `cut_id` is refused when a new cut appears while it runs.
+
+After `revision_conflict`, discard the pages that you have and start again with the
+first page, without `cut_id` and `page_token`.
+
+### Current Queries
+
+```graphql
+query SemanticPVCurrent($request: m2m_current_snapshot_request!) {
+  semantic_pv_current(request: $request) { snapshot evaluation selections projection }
+}
+```
+
+```graphql
+query SemanticStorageCurrent($request: m2m_current_snapshot_request!) {
+  semantic_storage_current(request: $request) { snapshot evaluation selections projection }
+}
+```
+
+```graphql
+query SemanticEVSECurrent($request: m2m_current_snapshot_request!) {
+  semantic_evse_current(request: $request) { snapshot evaluation selections projection }
+}
+```
+
+`variables` holds exactly `request`, and `request` holds exactly `contract_id` and
+`asset_ref`, both strings:
+
+| Operation | `contract_id` |
+| --- | --- |
+| `SemanticPVCurrent` | `PUBLIC_GRAPHQL_SEMANTIC_PV_V1` |
+| `SemanticStorageCurrent` | `PUBLIC_GRAPHQL_SEMANTIC_STORAGE_V1` |
+| `SemanticEVSECurrent` | `PUBLIC_GRAPHQL_SEMANTIC_EVSE_V1` |
+
+### Refusals
+
+A refusal has `data: null` and one error with the message `M2M request failed` and the
+code in `extensions.code`:
+
+| Code | Cause |
+| --- | --- |
+| `REQUEST_INVALID` | The method, the JSON, the members of the body or the variables are wrong |
+| `QUERY_REJECTED` | The operation is unknown or not served, or the document is not the fixed one |
+| `REQUEST_LIMIT_EXCEEDED` | The request or the answer is too large, or the host sends too many requests |
+| `CONTRACT_INCOMPATIBLE` | Current queries: another `contract_id` |
+| `ASSET_FORBIDDEN` | Current queries: the asset is not in the publication allow-list |
+| `SOURCE_UNAVAILABLE` | The source has no answer now |
+
+A graph read also gives the identifiers of the
+[semantic graph read](../../api/semantic-graph-read.md#errors), for example
+`revision_conflict`.
 
 ## Archived Target Contract
 
