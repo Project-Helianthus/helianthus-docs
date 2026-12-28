@@ -42,6 +42,17 @@ def test_accepts_current_independent_label_contract() -> None:
     CHECKER.validate_mcp_text(mcp_text())
 
 
+def test_device_lookup_response_shapes() -> None:
+    graphql = (ROOT / "api/graphql.md").read_text(encoding="utf-8")
+    view = graphql.split("### The eBUS view\n", 1)[1].split("\n### ", 1)[0]
+    assert "returns one `ebusreg_device` or `null` for an unknown address" in " ".join(view.split())
+    assert "MCP `query.device` is an object with one record per address" in " ".join(view.split())
+
+    values = mcp_text().split("### Values of the eBUS driver\n", 1)[1].split("\n### ", 1)[0]
+    assert ("For `query.device`, decode `value.Encoded` as a JSON object with one record per address."
+            in " ".join(values.split()))
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     (

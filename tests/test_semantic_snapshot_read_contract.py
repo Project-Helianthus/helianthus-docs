@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 
 from markdown_it import MarkdownIt
 import pytest
@@ -12,6 +14,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENT = ROOT / "api/semantic-snapshot-read.md"
+SHARED_VIEW_URL = (
+    "https://github.com/Project-Helianthus/helianthus-gateway/blob/main/"
+    "internal/semanticview/view.go"
+)
 
 # Keep normative clauses together so changing a bound or weakening a rejection
 # requires an explicit contract-test change. Line wrapping is immaterial.
@@ -230,6 +236,40 @@ def validate_contract(text: str) -> None:
                 "data_hash": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
             },
         }
+
+
+@pytest.mark.parametrize("broken_link", [False, True], ids=["absolute", "relative"])
+def test_pages_checker_requires_absolute_shared_view_link(tmp_path: Path, broken_link: bool) -> None:
+    site = tmp_path / "site"
+    snapshot = site / "api/semantic-snapshot-read/index.html"
+    snapshot.parent.mkdir(parents=True)
+    (site / "index.html").write_text(
+        '<link rel="canonical" href="https://project-helianthus.github.io/helianthus-docs/">'
+        "<h1>Helianthus eBUS Documentation</h1>", encoding="utf-8",
+    )
+    (site / "css").mkdir()
+    (site / "css/base.css").touch()
+
+    html = MarkdownIt("commonmark").render(DOCUMENT.read_text(encoding="utf-8"))
+    href = f'href="{SHARED_VIEW_URL}"'
+    assert href in html
+    if broken_link:
+        html = html.replace(href, 'href="internal/semanticview/view.go"')
+    edit_link = (
+        '<a href="https://github.com/Project-Helianthus/helianthus-docs/blob/main/'
+        'api/semantic-snapshot-read.md">Edit on GitHub</a>'
+    )
+    snapshot.write_text(edit_link + html, encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / ".github/check_pages_site.py"), str(site)],
+        capture_output=True, text=True,
+    )
+    if broken_link:
+        assert result.returncode == 1
+        assert result.stderr.strip() == "code link was not kept as an absolute GitHub URL"
+    else:
+        assert result.returncode == 0, result.stderr
 
 
 def test_semantic_snapshot_read_contract() -> None:

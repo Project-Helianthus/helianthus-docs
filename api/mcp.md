@@ -37,10 +37,13 @@ Every tool answers with one envelope:
 | `meta.consistency` | `mode`: `LIVE`, or `EVALUATED_SEMREG_PUBLICATION` for the snapshot read |
 | `meta.data_timestamp` | The time of the answer |
 | `meta.data_hash` | The SHA-256 of `data` |
-| `data` | The result; null when the call was refused |
+| `data` | The result. Refusals carry `null` except for a lifecycle mutation refused with `REVISION_CONFLICT`. Its `data` contains only the current `desired_state` and `desired_revision`. |
 | `error` | Null, or `code`, `message`, `retriable` and `source_layer` |
 
 The tool result of a refused call is marked as an error.
+
+For example, `data` can be `{"desired_state": "RUNNING", "desired_revision": "8"}`
+when `error.code` is `REVISION_CONFLICT`.
 
 ## G5 runtime lifecycle MCP contract (D4)
 
@@ -592,6 +595,10 @@ are attributes of the instance node with the local names `query.<field>`:
 `query.bus_identification_evidence`, `query.bus_messages`, `query.bus_periodicity`,
 `query.bus_summary`, `query.devices`, `query.device`, `query.bus_protocol_specimens`
 and `query.watch_summary`.
+
+For `query.device`, decode `value.Encoded` as a JSON object with one record per
+address. The corresponding GraphQL `device(address:)` returns one device or
+`null` for an unknown address.
 
 Each member of a record is an attribute too, for example
 `zone_state.zone_room_temperature`. Such an attribute is readable while exactly one

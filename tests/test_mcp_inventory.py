@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -59,6 +60,23 @@ def pair(request):
 def test_accept_complete_inventory(pair):
     inventory, document = pair
     assert checker.validate(inventory, document) == len(inventory["tools"])
+
+
+def test_shared_envelope_documents_lifecycle_revision_conflict_data():
+    document = (ROOT / "api/mcp.md").read_text(encoding="utf-8")
+    shared = document.split("### Shared request and envelope rules\n", 1)[1].split("\n## ", 1)[0]
+    row, = (line for line in shared.splitlines() if line.startswith("| `data` |"))
+    assert "Refusals carry `null` except for a lifecycle mutation refused with `REVISION_CONFLICT`." in row
+    assert "Its `data` contains only the current `desired_state` and `desired_revision`." in row
+    assert "The tool result of a refused call is marked as an error." in shared
+
+    example = re.search(
+        r"`data` can be `([^`]+)`\s+when `error.code` is `REVISION_CONFLICT`", shared,
+    )
+    assert example is not None
+    assert json.loads(example[1], object_pairs_hook=checker.no_duplicate_members) == {
+        "desired_state": "RUNNING", "desired_revision": "8",
+    }
 
 
 @pytest.mark.parametrize(("field", "replacement"), [

@@ -146,15 +146,18 @@ The type of the view is `ebusreg_query`. Its fields are `zones`, `dhw`, `circuit
 
 - `bus_messages` and `bus_periodicity` take an optional `limit` and then return the
   newest records in retained order.
-- `device` takes `address`, a canonical or an alias address.
+- `device(address:)` accepts a canonical or an alias address and returns one
+  `ebusreg_device` or `null` for an unknown address. MCP `query.device` is an
+  object with one record per address.
 - Counters that can grow without bound and the epochs are decimal strings.
 - Consumers read the source selection as `bus_summary.status.bus_admission`.
 
 ### Records of the eBUS view
 
-The GraphQL type of a record has the prefix `ebusreg_`, for example `ebusreg_zone`. In
-MCP the same record is the value `query.<field>`. A unit is in brackets; a field
-without brackets has none. The list is that of
+The GraphQL type of a record has the prefix `ebusreg_`, for example `ebusreg_zone`.
+MCP exposes these record fields through `query.<field>` values. The response shape
+of `query.device` is described above. Units appear in brackets where applicable.
+The list is that of
 [`descriptors.go`](https://github.com/Project-Helianthus/helianthus-ebusreg/blob/main/driver/vaillant/output/descriptors.go).
 
 #### System and controller
